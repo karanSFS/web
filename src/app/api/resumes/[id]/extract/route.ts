@@ -1,3 +1,4 @@
+import { fillFromResume } from '@/lib/resume-fill';
 import { linesFromItems, parseResume } from '@/lib/resume-parser';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
@@ -62,7 +63,13 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       .select()
       .single();
     if (error) return fail('The extracted details could not be saved.', 500);
-    return NextResponse.json({ resume: data });
+    let filled = null;
+    try {
+      filled = await fillFromResume(supabase, user.id, extracted);
+    } catch {
+      filled = null;
+    }
+    return NextResponse.json({ resume: data, filled });
   } catch {
     return fail('This PDF could not be read. Try exporting it again as a standard PDF.');
   }

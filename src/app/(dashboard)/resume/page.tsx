@@ -13,14 +13,14 @@ export default async function ResumePage() {
     supabase.from('resumes').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
     supabase
       .from('profiles')
-      .select('phone, linkedin_url, github_url, website_url, skills')
+      .select('phone, linkedin_url, github_url, website_url, skills, full_name, headline, location, summary')
       .eq('user_id', userId)
       .maybeSingle(),
   ]);
 
   return (
     <div>
-      <PageHeader title="Resume" description="Upload your resume, preview it, and review what Draftly found." />
+      <PageHeader title="Resume" description="Upload your resume, preview it, and fill empty profile fields from what Draftly finds." />
       <ResumeWorkspace
         userId={userId}
         initial={resumes ?? []}
@@ -30,6 +30,10 @@ export default async function ResumePage() {
           github_url: profile?.github_url ?? null,
           website_url: profile?.website_url ?? null,
           skills: profile?.skills ?? [],
+          full_name: profile?.full_name ?? null,
+          headline: profile?.headline ?? null,
+          location: profile?.location ?? null,
+          summary: profile?.summary ?? null,
         }}
       />
     </div>

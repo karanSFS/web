@@ -428,6 +428,37 @@ export type AnswerTone = 'professional' | 'friendly' | 'concise';
 export type UserSettings = Database['public']['Tables']['user_settings']['Row'];
 export type ResumeStatus = 'uploaded' | 'processing' | 'extracted' | 'failed';
 export type ResumeSection = { heading: string; text: string };
+export type ResumeExperience = {
+  company: string;
+  title: string;
+  location: string | null;
+  employment_type: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  is_current: boolean;
+  description: string | null;
+  highlights: string | null;
+};
+
+export type ResumeEducation = {
+  school: string;
+  degree: string | null;
+  field_of_study: string | null;
+  location: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  gpa: string | null;
+  highlights: string | null;
+};
+
+export type ResumeProject = {
+  name: string;
+  role: string | null;
+  summary: string | null;
+  technologies: string[];
+  url: string | null;
+};
+
 export type ResumeExtraction = {
   email: string | null;
   phone: string | null;
@@ -436,6 +467,13 @@ export type ResumeExtraction = {
   sections: ResumeSection[];
   pages: number;
   characters: number;
+  fullName?: string | null;
+  headline?: string | null;
+  location?: string | null;
+  summary?: string | null;
+  experiences?: ResumeExperience[];
+  education?: ResumeEducation[];
+  projects?: ResumeProject[];
 };
 export type Resume = Database['public']['Tables']['resumes']['Row'];
 export type KnowledgeSource = 'project' | 'answer' | 'experience' | 'education' | 'resume' | 'profile';

@@ -182,10 +182,18 @@ test.describe('Phase 2B pages', () => {
       await expect(page.getByText('alex.morgan.draftly@example.com')).toBeVisible();
       await expect(page.getByText('https://linkedin.com/in/alex-morgan-draftly')).toBeVisible();
       await expect(page.locator('iframe[title^="Preview of"]')).toBeVisible();
-      await page.getByRole('button', { name: /Add \d+ to profile/ }).click();
-      await expect(page.getByText('Profile updated')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Profile completion' })).toBeVisible();
+      const addSkills = page.getByRole('button', { name: /Add \d+ to profile/ });
+      if (await addSkills.count()) {
+        await addSkills.click();
+        await expect(page.getByText('Profile updated')).toBeVisible();
+      }
       const { data: prof } = await client.from('profiles').select('skills').eq('user_id', userId).single();
       expect(prof?.skills).toEqual(expect.arrayContaining(['React', 'PostgreSQL', 'Playwright']));
+      const { data: importedEdu } = await client.from('education_entries').select('school');
+      expect(importedEdu?.some((row) => /State Institute/i.test(row.school))).toBeTruthy();
+      const { data: importedExp } = await client.from('work_experiences').select('company, title');
+      expect(importedExp?.some((row) => /Northwind/i.test(row.company))).toBeTruthy();
 
       await page.goto('/knowledge-base');
       await page.getByRole('searchbox', { name: 'Search knowledge base' }).fill('recovery');

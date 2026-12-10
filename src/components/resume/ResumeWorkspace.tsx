@@ -2,6 +2,8 @@
 
 import { Chip, Panel, PanelHeading } from '@/components/ui/primitives';
 import type { Resume } from '@/lib/database.types';
+import { describeFill, type FillResult } from '@/lib/resume-fill';
+import { structureResume } from '@/lib/resume-parser';
 import { createClient } from '@/lib/supabase/client';
 import { Alert, App, Button, Popconfirm, Tooltip } from 'antd';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -20,6 +22,7 @@ import {
   Upload,
   UploadCloud,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 
@@ -29,7 +32,13 @@ type ProfileSnapshot = {
   github_url: string | null;
   website_url: string | null;
   skills: string[];
+  full_name: string | null;
+  headline: string | null;
+  location: string | null;
+  summary: string | null;
 };
+
+type Gap = { id: string; label: string; suggestion: string | null; href: string };
 
 type Step = 'idle' | 'uploading' | 'saving' | 'extracting' | 'done' | 'error';
 
@@ -73,6 +82,8 @@ export function ResumeWorkspace({
   const [dragging, setDragging] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [applying, setApplying] = useState<string | null>(null);
+  const [fillNote, setFillNote] = useState<string | null>(null);
+  const [gaps, setGaps] = useState<Gap[]>([]);
   const input = useRef<HTMLInputElement>(null);
 
   const active = resumes.find((r) => r.id === activeId) ?? null;
@@ -94,25 +105,139 @@ export function ResumeWorkspace({
     };
   }, [active?.id, active?.file_path]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const refreshProfile = useCallback(async () => {
+    const supabase = createClient();
+    const { data } = await supabase
+      .from('profiles')
+      .select('phone, linkedin_url, github_url, website_url, skills, full_name, headline, location, summary')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (!data) return null;
+    const next: ProfileSnapshot = {
+      phone: data.phone,
+      linkedin_url: data.linkedin_url,
+      github_url: data.github_url,
+      website_url: data.website_url,
+      skills: data.skills ?? [],
+      full_name: data.full_name,
+      headline: data.headline,
+      location: data.location,
+      summary: data.summary,
+    };
+    setProfile(next);
+    return next;
+  }, [userId]);
+
+  const loadGaps = useCallback(
+    async (resume: Resume | null, snapshot?: ProfileSnapshot | null) => {
+      if (!resume?.extracted) {
+        setGaps([]);
+        return;
+      }
+      const supabase = createClient();
+      const current = snapshot ?? profile;
+      const parsed = structureResume(resume.extracted);
+      const [{ count: experienceCount }, { count: educationCount }, { count: projectCount }] = await Promise.all([
+        supabase.from('work_experiences').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+        supabase.from('education_entries').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+        supabase.from('projects').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+      ]);
+      const next: Gap[] = [];
+      const missing = (id: string, label: string, empty: boolean, suggestion: string | null, href: string) => {
+        if (empty) next.push({ id, label, suggestion, href });
+      };
+      missing('full_name', 'Full name', !current.full_name?.trim(), parsed.fullName, '/profile');
+      missing('headline', 'Headline', !current.headline?.trim(), parsed.headline, '/profile');
+      missing('location', 'Location', !current.location?.trim(), parsed.location, '/profile');
+      missing('phone', 'Phone', !current.phone?.trim(), resume.extracted.phone, '/profile');
+      missing('linkedin', 'LinkedIn', !current.linkedin_url?.trim(), resume.extracted.links.linkedin, '/profile');
+      missing('website', 'Website', !current.website_url?.trim(), resume.extracted.links.website, '/profile');
+      missing('summary', 'About you', !current.summary?.trim(), parsed.summary, '/profile');
+      missing(
+        'skills',
+        'Skills',
+        current.skills.length < 3,
+        resume.extracted.skills.length ? resume.extracted.skills.slice(0, 8).join(', ') : null,
+        '/profile',
+      );
+      missing(
+        'experience',
+        'Work experience',
+        (experienceCount ?? 0) === 0,
+        parsed.experiences.length ? parsed.experiences.map((item) => `${item.title} at ${item.company}`).join('; ') : null,
+        '/experience',
+      );
+      missing(
+        'education',
+        'Education',
+        (educationCount ?? 0) === 0,
+        parsed.education.length ? parsed.education.map((item) => [item.degree, item.school].filter(Boolean).join(', ')).join('; ') : null,
+        '/education',
+      );
+      missing(
+        'projects',
+        'Projects',
+        (projectCount ?? 0) === 0,
+        parsed.projects.length ? parsed.projects.map((item) => item.name).join(', ') : null,
+        '/projects',
+      );
+      setGaps(next);
+    },
+    [profile, userId],
+  );
+
+  const fillEmpty = useCallback(
+    async (id: string) => {
+      setApplying('fill');
+      try {
+        const response = await fetch(`/api/resumes/${id}/fill`, { method: 'POST' });
+        const body = (await response.json()) as { filled?: FillResult; error?: string };
+        if (!response.ok || !body.filled) {
+          message.error(body.error ?? 'Could not fill empty fields.');
+          return;
+        }
+        setFillNote(describeFill(body.filled));
+        const next = await refreshProfile();
+        const resume = resumes.find((item) => item.id === id) ?? null;
+        await loadGaps(resume, next);
+        router.refresh();
+      } finally {
+        setApplying(null);
+      }
+    },
+    [loadGaps, message, refreshProfile, resumes, router],
+  );
+
   const extract = useCallback(async (id: string) => {
     setStep('extracting');
+    setFillNote(null);
     setResumes((prev) => prev.map((r) => (r.id === id ? { ...r, status: 'processing' } : r)));
     try {
       const response = await fetch(`/api/resumes/${id}/extract`, { method: 'POST' });
-      const body = (await response.json()) as { resume?: Resume; error?: string };
+      const body = (await response.json()) as { resume?: Resume; filled?: FillResult | null; error?: string };
       if (body.resume) setResumes((prev) => prev.map((r) => (r.id === id ? body.resume! : r)));
       if (!response.ok) {
         setStep('error');
         setStepError(body.error ?? 'Extraction failed.');
         return;
       }
+      if (body.filled) setFillNote(describeFill(body.filled));
+      const next = await refreshProfile();
+      await loadGaps(body.resume ?? null, next);
       setStep('done');
     } catch {
       setStep('error');
       setStepError('Network error while reading the PDF. Try again.');
       setResumes((prev) => prev.map((r) => (r.id === id ? { ...r, status: 'failed' } : r)));
     }
-  }, []);
+  }, [loadGaps, refreshProfile]);
+
+  useEffect(() => {
+    if (active?.status === 'extracted') void refreshProfile().then((next) => loadGaps(active, next));
+    else setGaps([]);
+    // Reload suggestions when the selected resume changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, active?.status]);
 
   async function upload(file: File) {
     setStepError(null);
@@ -335,6 +460,44 @@ export function ResumeWorkspace({
       ) : null}
 
       {progress}
+
+      {active.status === 'extracted' ? (
+        <Panel className="p-5 sm:p-6">
+          <PanelHeading
+            title="Profile completion"
+            description={
+              gaps.length
+                ? `${gaps.length} field${gaps.length === 1 ? '' : 's'} still empty. Suggestions come from this resume.`
+                : 'Your profile has the details this resume can fill.'
+            }
+            action={
+              <Button type="primary" loading={applying === 'fill'} onClick={() => void fillEmpty(active.id)}>
+                Fill empty fields
+              </Button>
+            }
+          />
+          {fillNote ? <p className="mb-0 mt-3 text-[14px] font-semibold text-[#178A4A]">{fillNote}</p> : null}
+          {gaps.length ? (
+            <ul className="m-0 mt-4 list-none divide-y divide-[#EEF0F3] p-0">
+              {gaps.map((gap) => (
+                <li key={gap.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="m-0 text-[14.5px] font-bold text-[#0F1222]">{gap.label} is empty</p>
+                    <p className="m-0 mt-1 text-[13.5px] leading-relaxed text-[#6B7280]">
+                      {gap.suggestion
+                        ? `Suggested: ${gap.suggestion}`
+                        : `This resume did not include ${gap.label.toLowerCase()}. Add it yourself to complete your profile.`}
+                    </p>
+                  </div>
+                  <Link href={gap.href} className="text-[13.5px] font-semibold text-[#2846F5]">
+                    Open {gap.href.slice(1)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Panel>
+      ) : null}
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel className="overflow-hidden p-3">
