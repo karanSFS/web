@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const credPath = path.join(__dirname, '../../../docs/phase2a-screenshots/e2e-credentials.json');
-const extensionDir = path.join(__dirname, '../../../extension/dist');
+// Built by `DRAFTLY_APP_URL=<app url> npm run build:e2e -w extension`, separate from the dist users load.
+const extensionDir = path.join(__dirname, '../../../extension/dist-e2e');
 const outDir = path.join(__dirname, '../../../docs/phase2e-screenshots');
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
 const applyUrl = 'https://apply.draftly-test.dev/careers/apply';
