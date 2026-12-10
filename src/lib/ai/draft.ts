@@ -4,11 +4,52 @@ import type { AiAvailability } from '@/lib/ai/client';
 import type { AiRequestKind, AnswerTone, Database } from '@/lib/database.types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export const DEFAULT_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
 export const HOURLY_LIMIT = 30;
 
+type Provider = {
+  name: 'gemini' | 'openrouter' | 'openai';
+  url: string;
+  key: string | undefined;
+  model: string;
+  headers?: Record<string, string>;
+};
+
+function providers(): Provider[] {
+  return [
+    {
+      name: 'gemini',
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      key: process.env.GEMINI_API_KEY,
+      model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+    },
+    {
+      name: 'openrouter',
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      key: process.env.OPENROUTER_API_KEY,
+      model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+      headers: {
+        'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
+        'X-Title': 'Draftly',
+      },
+    },
+    {
+      name: 'openai',
+      url: 'https://api.openai.com/v1/chat/completions',
+      key: process.env.OPENAI_API_KEY,
+      model: process.env.OPENAI_MODEL || 'gpt-4.1-mini',
+    },
+  ];
+}
+
+/** `AI_PROVIDER` picks one explicitly; otherwise the first provider with a key wins, free tiers first. */
+function activeProvider(): Provider | null {
+  const all = providers().filter((p) => p.key);
+  const wanted = process.env.AI_PROVIDER;
+  return (wanted ? all.find((p) => p.name === wanted) : all[0]) ?? null;
+}
+
 export function aiConfigured() {
-  return Boolean(process.env.OPENROUTER_API_KEY);
+  return activeProvider() !== null;
 }
 
 export async function aiAvailability(
@@ -97,22 +138,24 @@ export class AiError extends Error {
 }
 
 export async function complete(messages: ReturnType<typeof buildMessages>, charLimit: number): Promise<{ text: string; model: string }> {
-  const model = process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
+  const provider = activeProvider();
+  if (!provider) throw new AiError('AI drafting is not set up yet.', 503, 'not_configured');
+  const { model } = provider;
   let res: Response;
   try {
-    res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    res = await fetch(provider.url, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+        Authorization: `Bearer ${provider.key}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
-        'X-Title': 'Draftly',
+        ...provider.headers,
       },
       body: JSON.stringify({
         model,
         messages,
         temperature: 0.4,
-        max_tokens: Math.min(2000, Math.ceil(charLimit / 3) + 80),
+        // Reasoning models spend tokens before answering, so leave headroom beyond the answer itself.
+        max_tokens: Math.min(4000, Math.ceil(charLimit / 3) + 1200),
       }),
       signal: AbortSignal.timeout(45000),
     });

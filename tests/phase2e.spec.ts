@@ -199,7 +199,7 @@ test.describe('Phase 2E extension sync and assistant', () => {
 
       // AI draft tab reflects the server state honestly.
       await panel.getByRole('tab', { name: 'AI draft' }).click();
-      if (env.OPENROUTER_API_KEY) {
+      if (env.GEMINI_API_KEY || env.OPENROUTER_API_KEY || env.OPENAI_API_KEY) {
         await panel.getByRole('button', { name: 'Draft answer' }).click();
         await expect(panel.getByLabel('AI draft')).not.toHaveValue('', { timeout: 60000 });
       } else {

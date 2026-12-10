@@ -177,8 +177,9 @@ test.describe('Phase 2D semantic index and drafting', () => {
       if (!configured) {
         expect(draftBody.code).toBe('not_configured');
       } else {
-        expect(draft.status()).toBe(200);
+        expect(draft.status(), JSON.stringify(draftBody)).toBe(200);
         expect(draftBody.answer.length).toBeLessThanOrEqual(1000);
+        console.log(`AI draft (${draftBody.answer.length} chars):\n${draftBody.answer}`);
         expect(draftBody.sources.some((s: { title: string }) => s.title === 'Internal pricing engine')).toBe(false);
       }
 
