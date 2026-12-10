@@ -202,7 +202,15 @@ test.describe('Phase 2E extension sync and assistant', () => {
       await panel.getByRole('tab', { name: 'AI draft' }).click();
       if (env.GEMINI_API_KEY || env.OPENROUTER_API_KEY || env.OPENAI_API_KEY) {
         await panel.getByRole('button', { name: 'Draft answer' }).click();
-        await expect(panel.getByLabel('AI draft')).not.toHaveValue('', { timeout: 60000 });
+        const draftField = panel.getByRole('textbox', { name: 'Edit AI draft' });
+        await expect(draftField).not.toHaveValue('', { timeout: 60000 });
+        const drafted = await draftField.inputValue();
+        expect(drafted.length).toBeLessThanOrEqual(800);
+        console.log(`Extension AI draft (${drafted.length} chars):\n${drafted}`);
+        await panel.getByRole('button', { name: 'Insert answer' }).click();
+        await expect(panel.getByText('This field already has text. Replace it?')).toBeVisible();
+        await panel.getByRole('button', { name: 'Replace text' }).click();
+        await expect(proud).toHaveValue(drafted);
       } else {
         await expect(panel.getByText('AI drafting is not set up on the Draftly server yet.')).toBeVisible();
       }
