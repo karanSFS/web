@@ -1,21 +1,117 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@layer theme, base, antd, components, utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@theme {
+  --color-draftly-primary: var(--draftly-primary);
+  --color-draftly-primary-hover: var(--draftly-primary-hover);
+  --color-draftly-sidebar: var(--draftly-sidebar);
+  --color-draftly-ai: var(--draftly-ai);
+  --color-draftly-bg: var(--draftly-bg);
+  --color-draftly-surface: var(--draftly-surface);
+  --color-draftly-text: var(--draftly-text);
+  --color-draftly-text-secondary: var(--draftly-text-secondary);
+  --color-draftly-border: var(--draftly-border);
+  --font-sans: var(--font-jakarta), "Segoe UI", system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--draftly-bg);
+    color: var(--draftly-text);
+    font-size: var(--draftly-body);
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--draftly-primary);
+    outline-offset: 2px;
   }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+.draftly-card {
+  background: var(--draftly-surface);
+  border: 1px solid var(--draftly-border);
+  border-radius: var(--draftly-radius-lg);
+  box-shadow: var(--draftly-shadow-sm);
+}
+
+.ant-btn-primary {
+  background: var(--draftly-primary) !important;
+}
+
+.ant-btn-primary:hover {
+  background: var(--draftly-primary-hover) !important;
+}
+
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-select-selector {
+  border-color: var(--draftly-border) !important;
+}
+
+.ant-form-item-label > label {
+  font-weight: 560;
+}
+
+a.draftly-solid-btn {
+  background: #ffffff;
+  color: var(--draftly-primary);
+}
+
+a.draftly-solid-btn:hover {
+  background: var(--draftly-primary-soft);
+  color: var(--draftly-primary-hover);
+}
+
+a.draftly-primary-link {
+  background: var(--draftly-primary);
+  color: #ffffff;
+}
+
+a.draftly-primary-link:hover {
+  background: var(--draftly-primary-hover);
+  color: #ffffff;
+}
+
+.draftly-answer-input.ant-input {
+  border-radius: 14px;
+  padding: 14px 16px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--draftly-text);
+}
+
+@keyframes draftly-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.draftly-fade-up {
+  animation: draftly-fade-up 260ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draftly-fade-up {
+    animation: none;
+  }
 }

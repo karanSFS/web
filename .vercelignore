@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.next
+.next-verify
+node_modules
+tests
+test-results
+playwright-report
+playwright.config.ts
