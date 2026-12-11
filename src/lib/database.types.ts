@@ -525,9 +525,41 @@ export type Database = {
         Update: Record<string, never>;
         Relationships: [];
       };
+      account_deletion_requests: {
+        Row: {
+          user_id: string;
+          status: string;
+          attempts: number;
+          storage_cleared: boolean;
+          last_error: string | null;
+          started_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          status: string;
+          attempts?: number;
+          storage_cleared?: boolean;
+          last_error?: string | null;
+          started_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: string;
+          attempts?: number;
+          storage_cleared?: boolean;
+          last_error?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
+      begin_own_account_deletion: { Args: Record<string, never>; Returns: string };
+      touch_own_account_deletion: { Args: { storage_done?: boolean }; Returns: undefined };
+      fail_own_account_deletion: { Args: { failure_reason: string }; Returns: undefined };
+      complete_own_account_deletion: { Args: { server_secret: string }; Returns: boolean };
       match_knowledge_chunks: {
         Args: {
           query_embedding: string;

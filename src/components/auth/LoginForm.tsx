@@ -16,6 +16,7 @@ export function LoginForm({ google }: { google: boolean }) {
   const [error, setError] = useState<string | null>(
     search.get('error') === 'auth_callback' ? 'That sign-in link did not work. Try again.' : null,
   );
+  const deleted = search.get('deleted') === '1';
   const [loading, setLoading] = useState(false);
   const googleSignIn = useGoogleSignIn(next, setError);
 
@@ -38,6 +39,9 @@ export function LoginForm({ google }: { google: boolean }) {
 
   return (
     <>
+      {deleted ? (
+        <Alert type="success" showIcon className="mb-5" title="Your account has been successfully deleted." />
+      ) : null}
       {error ? <Alert type="error" showIcon className="mb-5" title={error} /> : null}
       {google ? <GoogleButton onClick={() => void googleSignIn.start()} loading={googleSignIn.loading} /> : null}
       <Form name="login" layout="vertical" requiredMark={false} onFinish={onFinish}>

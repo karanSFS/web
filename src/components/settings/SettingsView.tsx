@@ -1,6 +1,8 @@
 'use client';
 
+import { DeleteAccount } from '@/components/settings/DeleteAccount';
 import { PasswordForm } from '@/components/settings/PasswordForm';
+import { Suspense } from 'react';
 import { Chip, Panel, PanelHeading } from '@/components/ui/primitives';
 import type { AnswerTone, ExtensionConnection, UserSettings } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/client';
@@ -41,12 +43,20 @@ export function SettingsView({
   initial,
   aiConfigured,
   extensions,
+  usesPassword,
+  usesGoogle,
+  googleEnabled,
+  googleReauthenticated,
 }: {
   userId: string;
   email: string;
   initial: Prefs;
   aiConfigured: boolean;
   extensions: ExtensionConnection[];
+  usesPassword: boolean;
+  usesGoogle: boolean;
+  googleEnabled: boolean;
+  googleReauthenticated: boolean;
 }) {
   const [connections, setConnections] = useState(extensions);
   const [mounted, setMounted] = useState(false);
@@ -157,6 +167,14 @@ export function SettingsView({
           </div>
           <p className="mb-3 mt-6 text-[15px] font-bold">Change password</p>
           <PasswordForm />
+          <Suspense fallback={null}>
+            <DeleteAccount
+              usesPassword={usesPassword}
+              usesGoogle={usesGoogle}
+              googleEnabled={googleEnabled}
+              googleReauthenticated={googleReauthenticated}
+            />
+          </Suspense>
         </Panel>
 
         <Panel id="answers" className="scroll-mt-6 p-5 sm:p-6">
