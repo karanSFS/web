@@ -1,4 +1,6 @@
 import type { ResumeExtraction } from '@/lib/database.types';
+import { generatedName } from '@/lib/profile-quality';
+import { separateProjectIdentity } from '@/lib/resume-parser';
 import { structureResume } from '@/lib/resume-parser';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
@@ -38,10 +40,13 @@ export async function fillFromResume(
     offer('headline', parsed.headline, 'Headline');
     offer('location', parsed.location, 'Location');
     offer('summary', parsed.summary, 'About you');
-    if (patch.full_name) {
-      const parts = patch.full_name.trim().split(/\s+/);
-      if (blank(profile.first_name)) patch.first_name = parts[0] ?? null;
-      if (blank(profile.last_name) && parts.length > 1) patch.last_name = parts.slice(1).join(' ');
+    const nameSource = patch.full_name || profile.full_name;
+    if (nameSource?.trim()) {
+      const parts = nameSource.trim().split(/\s+/);
+      if (generatedName(profile.first_name, profile.email)) patch.first_name = parts[0] ?? null;
+      if ((blank(profile.last_name) || generatedName(profile.last_name, profile.email)) && parts.length > 1) {
+        patch.last_name = parts.slice(1).join(' ');
+      }
     }
     const have = new Set((profile.skills ?? []).map((skill) => skill.toLowerCase()));
     const additions = extracted.skills.filter((skill) => !have.has(skill.toLowerCase()));
@@ -105,18 +110,19 @@ export async function fillFromResume(
 
   const names = new Set((projects ?? []).map((row) => key(row.name)));
   for (const item of parsed.projects) {
-    if (names.has(key(item.name))) continue;
+    const separated = separateProjectIdentity(item.name, item.url);
+    if (names.has(key(separated.name))) continue;
     const { error } = await supabase.from('projects').insert({
       user_id: userId,
-      name: item.name,
+      name: separated.name,
       role: item.role,
       summary: item.summary,
       technologies: item.technologies,
-      url: item.url,
+      url: separated.url ?? item.url,
       approved_for_ai: false,
     });
     if (!error) {
-      names.add(key(item.name));
+      names.add(key(separated.name));
       filled.projects += 1;
     }
   }

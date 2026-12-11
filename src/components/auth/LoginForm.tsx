@@ -2,6 +2,8 @@
 
 import { GoogleButton } from '@/components/auth/AuthShell';
 import { useGoogleSignIn } from '@/components/auth/useGoogleSignIn';
+import { friendlyAuthError } from '@/lib/auth-email';
+import { needsOnboarding } from '@/lib/onboarding';
 import { createClient } from '@/lib/supabase/client';
 import { Alert, Button, Form, Input } from 'antd';
 import Link from 'next/link';
@@ -24,16 +26,31 @@ export function LoginForm({ google }: { google: boolean }) {
     setLoading(true);
     setError(null);
     const supabase = createClient();
-    const { error: signError } = await supabase.auth.signInWithPassword({
+    const { data, error: signError } = await supabase.auth.signInWithPassword({
       email: values.email.trim(),
       password: values.password,
     });
-    setLoading(false);
     if (signError) {
-      setError(signError.message);
+      setLoading(false);
+      if (signError.code === 'email_not_confirmed' || /email not confirmed/i.test(signError.message)) {
+        window.sessionStorage.setItem('draftly_verify_email', values.email.trim());
+        router.push('/verify-email');
+        return;
+      }
+      setError(friendlyAuthError(signError));
       return;
     }
-    router.push(next);
+    const userId = data.user?.id;
+    const { data: profile } = userId
+      ? await supabase.from('profiles').select('onboarding_status, onboarding_skipped').eq('user_id', userId).maybeSingle()
+      : { data: null };
+    setLoading(false);
+    if (needsOnboarding(profile)) {
+      document.cookie = `draftly_next=${encodeURIComponent(next)}; Path=/; Max-Age=3600; SameSite=Lax`;
+      router.push('/onboarding');
+    } else {
+      router.push(next);
+    }
     router.refresh();
   }
 

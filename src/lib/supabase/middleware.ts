@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { needsOnboarding, safeDashboardPath } from '@/lib/onboarding';
 import { getSupabasePublishableKey, getSupabaseUrl } from '@/lib/supabase/env';
 
 export async function updateSession(request: NextRequest) {
@@ -52,9 +53,20 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (user && (isAuthRoute || path === '/')) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('onboarding_status, onboarding_skipped')
+      .eq('user_id', user.id)
+      .maybeSingle();
     const url = request.nextUrl.clone();
-    url.pathname = '/overview';
-    return NextResponse.redirect(url);
+    const intended = safeDashboardPath(request.nextUrl.searchParams.get('next'));
+    url.pathname = needsOnboarding(profile) ? '/onboarding' : path === '/' ? '/overview' : intended === '/overview' ? '/overview' : intended;
+    url.search = '';
+    const response = NextResponse.redirect(url);
+    if (needsOnboarding(profile)) {
+      response.cookies.set('draftly_next', intended, { path: '/', maxAge: 60 * 60, sameSite: 'lax' });
+    }
+    return response;
   }
 
   if (user && isProtected && !path.startsWith('/onboarding') && !path.startsWith('/api')) {
@@ -63,10 +75,13 @@ export async function updateSession(request: NextRequest) {
       .select('onboarding_status, onboarding_skipped')
       .eq('user_id', user.id)
       .maybeSingle();
-    if (profile?.onboarding_status === 'pending' && !profile.onboarding_skipped) {
+    if (needsOnboarding(profile)) {
       const url = request.nextUrl.clone();
       url.pathname = '/onboarding';
-      return NextResponse.redirect(url);
+      url.search = '';
+      const response = NextResponse.redirect(url);
+      response.cookies.set('draftly_next', safeDashboardPath(path), { path: '/', maxAge: 60 * 60, sameSite: 'lax' });
+      return response;
     }
   }
 

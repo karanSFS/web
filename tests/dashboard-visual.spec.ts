@@ -17,6 +17,10 @@ test('dashboard overview across breakpoints', async ({ page }) => {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/(overview|onboarding)/, { timeout: 20000 });
+  if (page.url().includes('/onboarding')) {
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+  }
   await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening),|Hello,/i })).toBeVisible({
     timeout: 20000,
   });

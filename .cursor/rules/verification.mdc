@@ -1,0 +1,25 @@
+---
+description: Incremental verification workflow for Draftly changes
+alwaysApply: true
+---
+
+# Incremental verification
+
+Use intelligent, incremental verification. Routine checks should finish in about 2–5 minutes where feasible.
+
+- Identify changed modules and affected dependencies before running checks.
+- Run targeted tests for the modified functionality.
+- Use incremental TypeScript checks and scoped linting.
+- Run independent checks in parallel where safe.
+- Reuse existing development servers and build caches.
+- Avoid reinstalling dependencies unnecessarily.
+- Avoid repeated production builds after individual fixes.
+- Run Playwright only for affected user journeys.
+- Use one desktop and one mobile viewport for relevant UI fixes.
+- Avoid unnecessary screenshots and repeated browser sessions.
+- Use mocked AI and local email services for automated tests.
+- Eliminate fixed waiting delays and redundant retries.
+- Investigate slow or hanging tests and clean up test processes.
+- Use `npm run test:quick` for routine verification and `npm run test:full` for broader checks.
+- Reserve full regression suites, complete visual matrices, and production builds for releases, explicitly requested audits, or changes that genuinely require broader validation.
+- Never hide failures, disable existing tests, or claim unexecuted tests passed.

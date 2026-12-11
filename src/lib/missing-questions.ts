@@ -158,3 +158,15 @@ export function missingQuestions(
 
   return questions;
 }
+
+const ONBOARDING_ORDER = ['phone', 'location', 'headline', 'notice_period', 'work_arrangement', 'preferred_locations', 'role_type', 'relocation'];
+
+export function onboardingQuestions(
+  profile: Profile | null,
+  projects: Project[],
+  experiences: WorkExperience[],
+  education: EducationEntry[],
+): MissingQuestion[] {
+  const missing = missingQuestions(profile, projects, experiences, education).filter((question) => ONBOARDING_ORDER.includes(question.id));
+  return ONBOARDING_ORDER.map((id) => missing.find((question) => question.id === id)).filter((question): question is MissingQuestion => Boolean(question)).slice(0, 5);
+}

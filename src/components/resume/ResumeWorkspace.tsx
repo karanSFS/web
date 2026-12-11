@@ -1,6 +1,7 @@
 'use client';
 
 import { MissingAssistant } from '@/components/onboarding/MissingAssistant';
+import { ResumeReanalyze } from '@/components/resume/ResumeReanalyze';
 import { PdfPreview } from '@/components/resume/PdfPreview';
 import { Chip } from '@/components/ui/primitives';
 import type { Resume } from '@/lib/database.types';
@@ -759,6 +760,8 @@ export function ResumeWorkspace({
 
       {progress}
 
+      {active ? <ResumeReanalyze resumeId={active.id} /> : null}
+
       {review ? (
         <section className="rounded-[16px] border border-[#E7E8EC] bg-white px-4 py-3">
           <h2 className="m-0 text-[16px] font-extrabold">Profile completion</h2>
@@ -800,9 +803,11 @@ export function ResumeWorkspace({
       <div className="z-20 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-[#E7E8EC] bg-white px-3 py-3 shadow-[0_10px_30px_rgba(15,18,34,0.08)] lg:fixed lg:bottom-3 lg:left-[calc(var(--draftly-sider)+24px)] lg:right-6">
         <Button onClick={() => router.push(onboarding ? '/overview' : '/overview')}>Back</Button>
         <div className="flex flex-wrap gap-2">
-          <Button loading={saving} onClick={() => void finishLater()}>
-            Save and finish later
-          </Button>
+          {onboarding ? (
+            <Button loading={saving} onClick={() => void finishLater()}>
+              Save and finish later
+            </Button>
+          ) : null}
           <Button type="primary" loading={saving} disabled={!review || busy} onClick={() => void confirm()}>
             Confirm and continue
           </Button>

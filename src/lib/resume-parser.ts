@@ -101,30 +101,35 @@ function columnSplit(items: PositionedText[]): number | null {
   if (width < 180) return null;
 
   const starts = usable.map((item) => item.x).sort((a, b) => a - b);
-  let bestGap = 0;
-  let split = 0;
+  const minGap = Math.max(28, width * 0.05);
+  const candidates: Array<{ gap: number; split: number }> = [];
   for (let i = 1; i < starts.length; i += 1) {
     const gap = starts[i] - starts[i - 1];
     const mid = (starts[i] + starts[i - 1]) / 2;
-    if (gap > bestGap && mid > leftEdge + width * 0.22 && mid < leftEdge + width * 0.78) {
-      bestGap = gap;
-      split = mid;
+    if (gap >= minGap && mid > leftEdge + width * 0.22 && mid < leftEdge + width * 0.78) {
+      candidates.push({ gap, split: mid });
     }
   }
-  if (bestGap < Math.max(28, width * 0.05)) return null;
+  if (!candidates.length) return null;
 
-  const left = usable.filter((item) => item.x + item.width / 2 < split && item.x + item.width < split + 12);
-  const right = usable.filter((item) => item.x + item.width / 2 >= split);
-  if (left.length < usable.length * 0.16 || right.length < usable.length * 0.16) return null;
   const rowCount = (column: PositionedText[]) => new Set(column.map((item) => Math.round(item.y / 3))).size;
-  if (rowCount(left) < 5 || rowCount(right) < 5) return null;
-  const dateLike = right.filter((item) =>
-    /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}(?:\s*[-–—]\s*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:(?:19|20)\d{2}|present|current))?$/i.test(
-      item.str.trim(),
-    ),
-  ).length;
-  if (right.length < left.length * 0.45 && dateLike / right.length > 0.55) return null;
-  return split;
+  const datePattern =
+    /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}(?:\s*[-–—]\s*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:(?:19|20)\d{2}|present|current))?$/i;
+  let best: { split: number; score: number } | null = null;
+  for (const candidate of candidates) {
+    const split = candidate.split;
+    const left = usable.filter((item) => item.x + item.width / 2 < split && item.x + item.width < split + 12);
+    const right = usable.filter((item) => item.x + item.width / 2 >= split);
+    if (left.length < usable.length * 0.16 || right.length < usable.length * 0.16) continue;
+    if (rowCount(left) < 5 || rowCount(right) < 5) continue;
+    const dateLike = right.filter((item) => datePattern.test(item.str.trim())).length;
+    const dateShare = right.length ? dateLike / right.length : 0;
+    if (right.length < left.length * 0.45 && dateShare > 0.55) continue;
+    const balance = Math.min(left.length, right.length) / usable.length;
+    const score = balance - dateShare * 0.45 + Math.min(candidate.gap, 80) / 500;
+    if (!best || score > best.score) best = { split, score };
+  }
+  return best?.split ?? null;
 }
 
 export function linesFromItems(pages: PositionedText[][]): string[] {
@@ -208,19 +213,157 @@ function withProtocol(url: string): string {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
-function splitSkills(text: string): string[] {
+const SKILL_CATEGORIES = new Set([
+  'core languages',
+  'frontend ui',
+  'frontend and ui',
+  'state apis',
+  'state and apis',
+  'backend',
+  'data auth',
+  'data and auth',
+  'backend data auth',
+  'backend data and auth',
+  'integrations tools',
+  'integrations and tools',
+  'core competencies',
+  'technical skills',
+  'core skills',
+  'key skills',
+  'skills',
+  'tools',
+  'languages',
+  'stack',
+  'projects',
+  'project',
+]);
+
+const SKILL_PHRASES = [
+  'State Management (Redux / Context)',
+  'Role-Based Access Control (RBAC)',
+  'End-to-End Full-Stack SaaS Architecture',
+  'SaaS Dashboards & Data Visualization',
+  'REST API Integration & Caching',
+  'Frontend Performance Optimization',
+  'Reusable Component Architecture',
+  'Responsive Web Design / UI',
+  'Supabase (Auth / RLS)',
+  'JavaScript (ES6+)',
+  'Next.js (App Router)',
+  'Firebase Cloud Messaging',
+  'Next.js Server APIs',
+  'Styled Components',
+  'Server Components',
+  'Client Components',
+  'Google Calendar API',
+  'Google Gemini AI',
+  'Firebase (FCM)',
+  'Redux Toolkit',
+  'Redux Persist',
+  'Server Actions',
+  'Route Handlers',
+  'Framer Motion',
+  'OpenRouter AI',
+  'Tailwind CSS',
+  'Context API',
+  'React Hooks',
+  'Data Fetching',
+  'Claude Code',
+  'Git / GitHub',
+  'JWT / 2FA',
+  'Ant Design',
+  'RTK Query',
+  'REST APIs',
+  'OAuth 2.0',
+  'Neon DB',
+  'Next.js',
+  'React.js',
+  'Node.js',
+].sort((a, b) => b.length - a.length);
+
+function isSkillCategory(value: string): boolean {
+  const normalized = normalizeHeading(value);
+  if (!normalized) return false;
+  if (SKILL_CATEGORIES.has(normalized)) return true;
+  if (isHeading(value) || isProjectHeading(value)) return true;
+  return (
+    /^(core|frontend|backend|state|integrations)\b/.test(normalized) &&
+    /&|,|\band\b/.test(value) &&
+    !/[()]/.test(value) &&
+    normalized.split(' ').length <= 5
+  );
+}
+
+function pushSkill(out: string[], seen: Set<string>, raw: string) {
+  const skill = raw.replace(/^[\s\-–*•]+|[\s.]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (skill.length < 2 || skill.length > 48) return;
+  if (isSkillCategory(skill) || /^(stack|projects?)$/i.test(skill)) return;
+  if (/[-–—]$/.test(skill) || /^(independent|personal|academic)\s+project\b/i.test(skill)) return;
+  if (/@|https?:\/\//i.test(skill) || /^(sunfocus solutions|production saas|production platform)\b/i.test(skill)) return;
+  const key = skill.toLowerCase();
+  if (seen.has(key)) return;
+  seen.add(key);
+  out.push(skill);
+}
+
+function splitSkillPiece(piece: string, out: string[], seen: Set<string>) {
+  let rest = piece.replace(/\s+/g, ' ').trim();
+  if (!rest || isSkillCategory(rest)) return;
+  const found: string[] = [];
+  for (const phrase of SKILL_PHRASES) {
+    const pattern = new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig');
+    rest = rest.replace(pattern, (match) => {
+      found.push(match);
+      return '\u0000';
+    });
+  }
+  for (const item of found) pushSkill(out, seen, item);
+  rest = rest.replace(/\u0000/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!rest) return;
+  const words = rest.split(' ');
+  const descriptive = /\b(architecture|design|optimization|integration|management|development|control|visualization|caching|performance|components?|responsive|reusable|access|dashboards?)\b/i.test(rest);
+  const keepTogether =
+    words.length >= 2 &&
+    words.length <= 7 &&
+    !found.length &&
+    (/[&()]/.test(rest) || descriptive || words.some((word) => word.includes('-')));
+  if (keepTogether && words.length > 1 && !found.length) {
+    pushSkill(out, seen, rest);
+    return;
+  }
+  const tokens: string[] = [];
+  for (const word of rest.split(' ')) {
+    if (!word) continue;
+    if ((word.startsWith('(') || word === '&' || word === '/') && tokens.length) {
+      tokens[tokens.length - 1] = `${tokens[tokens.length - 1]} ${word}`;
+      continue;
+    }
+    if (tokens.length && /[&/]$/.test(tokens[tokens.length - 1])) {
+      tokens[tokens.length - 1] = `${tokens[tokens.length - 1]} ${word}`;
+      continue;
+    }
+    tokens.push(word);
+  }
+  if (tokens.length === 1) {
+    pushSkill(out, seen, tokens[0]);
+    return;
+  }
+  for (const token of tokens) {
+    if (token.startsWith('(') && tokens.length === 1) pushSkill(out, seen, token);
+    else pushSkill(out, seen, token.replace(/^\(|\)$/g, '').trim() || token);
+  }
+}
+
+export function splitSkills(text: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const rawLine of text.split('\n')) {
-    const line = rawLine.includes(':') ? rawLine.slice(rawLine.indexOf(':') + 1) : rawLine;
-    for (const piece of line.split(/[,|•·;\u2022]|\s\/\s/)) {
-      const skill = piece.replace(/^[\s\-–*]+|[\s.]+$/g, '').trim();
-      if (skill.length < 2 || skill.length > 40 || skill.split(' ').length > 4) continue;
-      if (isProjectHeading(skill) || /^(stack|projects?)$/i.test(skill)) continue;
-      const key = skill.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(skill);
+    const source = rawLine.includes(':') && !/\([^)]*:/.test(rawLine) ? rawLine.slice(rawLine.indexOf(':') + 1) : rawLine;
+    const line = source.replace(/\s+/g, ' ').trim();
+    if (!line || isSkillCategory(line)) continue;
+    const pieces = /[,|•·;\u2022]/.test(line) ? line.split(/[,|•·;\u2022]/) : [line];
+    for (const piece of pieces) {
+      splitSkillPiece(piece, out, seen);
       if (out.length >= 60) return out;
     }
   }
@@ -570,6 +713,37 @@ function technologiesFrom(text: string): string[] {
   return out.slice(0, 16);
 }
 
+function looksLikeDomainName(value: string): boolean {
+  const text = value.trim().replace(/^https?:\/\//i, '');
+  if (!/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i.test(text)) return false;
+  if (/[A-Z]/.test(text.replace(/^www\./, '')) && !/^www\./i.test(text)) return false;
+  return true;
+}
+
+export function separateProjectIdentity(name: string, existingUrl?: string | null): { name: string; url: string | null } {
+  const original = name.trim();
+  let url = existingUrl?.trim() || null;
+  const fromName = urlFrom(original);
+  if (!url && fromName) url = fromName;
+  let next = original
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?\b/gi, (match) =>
+      /\.(js|ts|css|jsx|tsx|json)$/i.test(match) || /[A-Z]/.test(match) ? match : ' ',
+    )
+    .replace(/\b(?:independent project|personal project|academic project)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[-–—:\s]+|[-–—:\s]+$/g, '')
+    .trim();
+  if (!next && looksLikeDomainName(original)) next = original.replace(/^https?:\/\//i, '').split('/')[0] ?? original;
+  return { name: (next || original).slice(0, 160), url };
+}
+
+function domainOnlyLine(line: string): string | null {
+  const text = cleanBullet(line).trim();
+  if (!looksLikeDomainName(text)) return null;
+  return urlFrom(text);
+}
+
 function urlFrom(text: string): string | null {
   const full = text.match(/https?:\/\/[^\s)]+/i)?.[0];
   if (full && !/github\.com/i.test(full)) return withProtocol(full);
@@ -602,14 +776,26 @@ function descriptionFrom(name: string, body: string): string | null {
   return clip(text, 2000);
 }
 
-function projectFromBlock(name: string, lines: string[], confidenceBase: number): ResumeProject | null {
-  const cleanName = clip(name.replace(/:$/, '').replace(/\s+(?:independent project|personal project|academic project)$/i, ''), 160);
-  if (!cleanName || cleanName.length < 2) return null;
+function projectFromBlock(name: string, lines: string[], confidenceBase: number, pendingUrl?: string | null): ResumeProject | null {
+  const separated = separateProjectIdentity(name);
+  const cleanName = clip(
+    separated.name.replace(/:$/, '').replace(/\s+(?:independent project|personal project|academic project)$/i, ''),
+    160,
+  );
+  if (!cleanName || cleanName.length < 2 || looksLikeDomainName(cleanName)) return null;
   const body = lines.map((line) => cleanBullet(line) || line).join('\n');
   const joined = `${name}\n${body}`;
   const technologies = technologiesFrom(joined);
-  const summary = descriptionFrom(cleanName, body || name);
-  const url = urlFrom(body) ?? (urlFrom(cleanName) && /\s/.test(cleanName) ? urlFrom(cleanName) : null);
+  const summary = descriptionFrom(cleanName, body || name)
+    ?.replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() || null;
+  const url =
+    urlFrom(body) ??
+    separated.url ??
+    pendingUrl ??
+    (urlFrom(cleanName) && /\s/.test(cleanName) ? urlFrom(cleanName) : null);
   const partial = !summary || technologies.length === 0;
   const confidence = Math.min(0.96, confidenceBase + (summary ? 0.12 : 0) + (technologies.length ? 0.1 : 0) + (url ? 0.06 : 0));
   return {
@@ -649,6 +835,7 @@ function isProjectStart(line: string, next: string | undefined, inSection: boole
     return { name, rest: dashed[2].trim() };
   }
   if (!inSection) return null;
+  if (looksLikeDomainName(text) || /^(independent|personal|academic)\s+project\b/i.test(text)) return null;
   if (!looksLikeProjectName(text)) return null;
   const words = text.split(/\s+/);
   if (words.length > 3 || text.includes(',')) return null;
@@ -671,17 +858,28 @@ function isProjectStart(line: string, next: string | undefined, inSection: boole
 export function parseProjects(text: string, inSection = true): ResumeProject[] {
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
   const projects: ResumeProject[] = [];
-  let current: { name: string; lines: string[] } | null = null;
+  let current: { name: string; lines: string[]; pendingUrl?: string | null } | null = null;
+  let pendingUrl: string | null = null;
 
   const flush = () => {
     if (!current) return;
-    const project = projectFromBlock(current.name, current.lines, inSection ? 0.62 : 0.5);
+    const project = projectFromBlock(current.name, current.lines, inSection ? 0.62 : 0.5, current.pendingUrl);
     if (project) projects.push(project);
     current = null;
   };
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
+    const domain = domainOnlyLine(line);
+    if (domain) {
+      if (current && !current.pendingUrl && !urlFrom(current.lines.join('\n'))) current.pendingUrl = domain;
+      else pendingUrl = domain;
+      continue;
+    }
+    if (/^(independent|personal|academic)\s+project\b/i.test(cleanBullet(line))) {
+      pendingUrl = urlFrom(line) ?? pendingUrl;
+      continue;
+    }
     if (isHeading(line) && !isProjectHeading(line)) {
       flush();
       if (inSection) break;
@@ -690,7 +888,9 @@ export function parseProjects(text: string, inSection = true): ResumeProject[] {
     const start = isProjectStart(line, lines[index + 1], inSection);
     if (start) {
       flush();
-      current = { name: start.name, lines: start.rest ? [start.rest] : [] };
+      const lineUrl = urlFrom(line);
+      current = { name: start.name, lines: start.rest ? [start.rest] : [], pendingUrl: lineUrl ?? pendingUrl };
+      pendingUrl = null;
       continue;
     }
     if (current) current.lines.push(line);
@@ -768,33 +968,106 @@ function listFromSection(text: string): string[] {
     .slice(0, 20);
 }
 
-function headerInfo(lines: string[]) {
-  const header: string[] = [];
-  for (const line of lines) {
-    if (isHeading(line)) break;
-    header.push(line);
-    if (header.length > 18) break;
-  }
-  const pool = header.length ? header : lines.slice(0, 12);
-  const contactish = (line: string) =>
-    /@|https?:|www\.|linkedin|github|\d{7,}/i.test(line) || line.length > 90;
-  const nameLine = pool.find((line) => {
-    const words = line.split(/\s+/);
-    return words.length >= 2 && words.length <= 5 && /^[\p{L} .'-]+$/u.test(line) && !contactish(line);
+function languageList(text: string): string[] {
+  return listFromSection(text).filter((item) => {
+    if (RANGE_RE.test(item) || YEAR_RANGE_RE.test(item) || /\bpresent\b/i.test(item)) return false;
+    if (/\((native|bilingual|professional|fluent|working|conversational|basic|intermediate|advanced)[^)]*\)/i.test(item)) return true;
+    return /^(english|hindi|punjabi|spanish|french|german|chinese|japanese|arabic|portuguese|bengali|tamil|telugu|marathi|urdu|gujarati|kannada|malayalam)\b/i.test(
+      item,
+    );
   });
-  const nameIndex = nameLine ? pool.indexOf(nameLine) : -1;
-  const headline = pool
-    .slice(nameIndex + 1)
-    .find((line) => !contactish(line) && line.length <= 90 && !line.includes(',') && !isHeading(line));
-  const location =
-    pool.find((line) => /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(line) && !contactish(line) && line.length < 60) ??
-    lines.find((line) => /^(?:location|address)\s*[:\-]/i.test(line))?.replace(/^(?:location|address)\s*[:\-]\s*/i, '') ??
+}
+
+function isContactLabel(value: string): boolean {
+  return /^(location|address|phone|mobile|email|e-mail|linkedin|github|contact|contact profiles|contact and profiles|website|portfolio)$/i.test(
+    value.trim(),
+  );
+}
+
+function titleCaseName(value: string): string {
+  if (value === value.toUpperCase() && /[A-Z]/.test(value)) {
+    return value.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (part) => part.toUpperCase());
+  }
+  return value;
+}
+
+function usableName(value: string | null | undefined, email?: string | null): string | null {
+  const trimmed = value?.trim() ?? '';
+  if (!trimmed || trimmed.includes('@') || isContactLabel(trimmed) || isHeading(trimmed)) return null;
+  const local = email?.split('@')[0]?.toLowerCase();
+  if (local && trimmed.toLowerCase() === local) return null;
+  if (/^i am\b/i.test(trimmed)) return null;
+  if (/\b(portfolio|contact|skills|profile|resume|curriculum|experience|education|projects?)\b/i.test(trimmed)) return null;
+  if (JOB_WORD_RE.test(trimmed)) return null;
+  const words = trimmed.split(/\s+/);
+  if (words.length < 2 || words.length > 4) return null;
+  if (/\b(api|css|html|react|components?|toolkit|javascript|typescript)\b/i.test(trimmed)) return null;
+  if (!/^[\p{L} .'-]+$/u.test(trimmed)) return null;
+  return titleCaseName(trimmed);
+}
+
+function usableHeadline(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? '';
+  if (!trimmed || isContactLabel(trimmed) || isHeading(trimmed) || trimmed.includes('@')) return null;
+  if (trimmed.length > 160) return null;
+  return trimmed;
+}
+
+function usableLocation(value: string | null | undefined): string | null {
+  const trimmed = value?.replace(/^(?:location|address)\s*[:\-]?\s*/i, '').trim() ?? '';
+  if (!trimmed || isContactLabel(trimmed) || isHeading(trimmed) || trimmed.includes('@') || /\d{6,}/.test(trimmed)) return null;
+  if (trimmed.length > 120) return null;
+  return trimmed;
+}
+
+export function cleanSummary(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const cleaned = text
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, ' ')
+    .replace(/\+?\d[\d\s().-]{7,18}\d/g, ' ')
+    .replace(/(?:https?:\/\/)?(?:www\.)?(?:linkedin\.com|github\.com)\/\S+/gi, ' ')
+    .replace(/\b(?:location|phone|email|linkedin|github|contact(?:\s+profiles)?)\b\s*[:\-]?\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || isContactLabel(cleaned) || isHeading(cleaned)) return null;
+  if (/@|linkedin\.com|github\.com/i.test(cleaned)) return null;
+  return cleaned.slice(0, 2000);
+}
+
+function headerInfo(lines: string[], email?: string | null) {
+  const contactish = (line: string) =>
+    /@|https?:|www\.|linkedin|github|\d{7,}/i.test(line) || line.length > 120 || isContactLabel(line);
+  let inSkills = false;
+  const named = lines
+    .map((line, index) => {
+      if (isHeading(line)) inSkills = /skill|competenc|tools/i.test(line);
+      if (inSkills) return { line: line.trim(), index, name: null };
+      return { line: line.trim(), index, name: usableName(line, email) };
+    })
+    .filter((item) => item.name);
+  named.sort((a, b) => {
+    const score = (item: { line: string; index: number }) =>
+      (item.line === item.line.toUpperCase() ? 4 : 0) + (item.index < 20 ? 2 : 0) + item.line.split(/\s+/).length;
+    return score(b) - score(a);
+  });
+  const chosen = named[0] ?? null;
+  const nameIndex = chosen?.index ?? -1;
+  const nearby = nameIndex >= 0 ? lines.slice(nameIndex + 1, nameIndex + 4) : [];
+  const headline =
+    nearby.find((line) => usableHeadline(line) && !contactish(line) && (JOB_WORD_RE.test(line) || line.includes('·'))) ??
+    lines.find((line) => usableHeadline(line) && !contactish(line) && JOB_WORD_RE.test(line) && line.length <= 120 && !line.includes(',')) ??
+    nearby.find((line) => usableHeadline(line) && !contactish(line) && !line.includes(',') && line.length <= 90) ??
     null;
-  const labeledLocation = lines.findIndex((line) => /^location$/i.test(line.trim()));
+  const labeled = lines.find((line) => /^(?:location|address)\s*[:\-]/i.test(line));
+  const labeledIndex = lines.findIndex((line) => /^location$/i.test(line.trim()));
+  const location =
+    usableLocation(lines.find((line) => /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(line.trim()) && !contactish(line) && line.length < 60) ?? null) ??
+    usableLocation(labeled ?? null) ??
+    (labeledIndex >= 0 ? usableLocation(lines[labeledIndex + 1]) : null);
   return {
-    fullName: clip(nameLine, 120),
-    headline: clip(headline, 160),
-    location: clip(location ?? (labeledLocation >= 0 ? lines[labeledLocation + 1] : null), 120),
+    fullName: clip(chosen?.name ?? null, 120),
+    headline: clip(usableHeadline(headline), 160),
+    location: clip(location, 120),
   };
 }
 
@@ -927,7 +1200,7 @@ export function parseResume(lines: string[], pages: number): ResumeExtraction {
     ...extracted,
     ...structured,
     certifications: safe('Certifications', () => listFromSection(sectionText(extracted, /certif|licen/i)), [], warnings),
-    languages: safe('Languages', () => listFromSection(sectionText(extracted, /language/i)), [], warnings),
+    languages: safe('Languages', () => languageList(sectionText(extracted, /language/i)), [], warnings),
     awards: safe('Awards', () => listFromSection(sectionText(extracted, /award|honor|honour|achievement/i)), [], warnings),
     portfolio_url: portfolio ? withProtocol(portfolio) : null,
     other_links: otherLinks,
@@ -949,7 +1222,7 @@ export function structureResume(data: ResumeExtraction, lines?: string[], warnin
   current_company: string | null;
   current_title: string | null;
 } {
-  const header = lines ? headerInfo(lines) : { fullName: data.fullName ?? null, headline: data.headline ?? null, location: data.location ?? null };
+  const header = lines ? headerInfo(lines, data.email) : { fullName: data.fullName ?? null, headline: data.headline ?? null, location: data.location ?? null };
   const experiences = safe(
     'Experience',
     () => {
@@ -990,14 +1263,42 @@ export function structureResume(data: ResumeExtraction, lines?: string[], warnin
   );
   const current = experiences.find((item) => item.is_current) ?? experiences[0] ?? null;
   const currentLocation = current?.location ?? null;
+  const sectionSummary = data.sections
+    .filter((section) => /summary|about|objective/i.test(section.heading) && !/contact|profile/i.test(section.heading))
+    .map((section) => section.text)
+    .join('\n');
+  const profileSummary = data.sections
+    .filter((section) => /^profile$/i.test(section.heading.trim()) || /^about me$/i.test(section.heading.trim()))
+    .map((section) => section.text)
+    .join('\n');
+  const source = lines ?? data.source_lines ?? [];
+  const headlineIndex = header.headline ? source.findIndex((line) => line.trim() === header.headline) : -1;
+  const proseLines: string[] = [];
+  if (headlineIndex >= 0) {
+    for (const line of source.slice(headlineIndex + 1)) {
+      if (isHeading(line) || RANGE_RE.test(line) || YEAR_RANGE_RE.test(line)) break;
+      if (line.includes('·') && line.length < 100) continue;
+      if (line.length < 40 && !proseLines.length) continue;
+      if (line.length < 28) break;
+      proseLines.push(line);
+      if (proseLines.join(' ').length > 900) break;
+    }
+  }
+  const prose = proseLines.join(' ');
+  const summary = cleanSummary(sectionSummary || profileSummary || prose || data.summary || null);
   return {
-    fullName: header.fullName ?? data.fullName ?? null,
-    headline: header.headline ?? data.headline ?? current?.title ?? null,
-    location: header.location ?? data.location ?? currentLocation,
-    summary: clip(sectionText(data, /summary|profile|about|objective/i), 2000),
+    fullName: usableName(header.fullName, data.email) ?? usableName(data.fullName, data.email),
+    headline: usableHeadline(header.headline) ?? usableHeadline(data.headline) ?? usableHeadline(current?.title) ?? null,
+    location: usableLocation(header.location) ?? usableLocation(data.location) ?? usableLocation(currentLocation),
+    summary,
     experiences,
     education,
-    projects,
+    projects: projects
+      .map((project) => {
+        const separated = separateProjectIdentity(project.name, project.url);
+        return { ...project, name: separated.name, url: separated.url };
+      })
+      .filter((project) => project.name.trim() && !looksLikeDomainName(project.name)),
     current_company: current?.company ?? null,
     current_title: current?.title ?? null,
   };

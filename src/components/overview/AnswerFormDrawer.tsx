@@ -1,10 +1,10 @@
 'use client';
 
+import { AiAssist } from '@/components/ai/AiAssist';
 import { CATEGORY_OPTIONS } from '@/components/overview/answer-categories';
-import { AI_UNAVAILABLE, requestDraft, type AiAvailability, type DraftSource } from '@/lib/ai/client';
+import { AI_UNAVAILABLE, type AiAvailability } from '@/lib/ai/client';
 import type { AnswerCategory, SavedAnswer } from '@/lib/database.types';
-import { Alert, App, Button, Drawer, Form, Input, Select, Tooltip } from 'antd';
-import { Sparkles } from 'lucide-react';
+import { Alert, Button, Drawer, Form, Input, Select } from 'antd';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -26,55 +26,19 @@ type AnswerFormDrawerProps = {
 };
 
 export function AnswerFormDrawer({ open, editing, projects, onClose, onSubmit, ai, charLimit }: AnswerFormDrawerProps) {
-  const { modal } = App.useApp();
   const [form] = Form.useForm<AnswerFormValues>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [drafting, setDrafting] = useState(false);
-  const [sources, setSources] = useState<DraftSource[]>([]);
-
-  async function generate() {
-    const question = (form.getFieldValue('question') as string | undefined)?.trim() ?? '';
-    if (question.length < 5) {
-      await form.validateFields(['question']).catch(() => undefined);
-      form.setFields([{ name: 'question', errors: ['Enter the question first so Draftly knows what to answer.'] }]);
-      return;
-    }
-    setDrafting(true);
-    setError(null);
-    const result = await requestDraft({ kind: 'draft', question, charLimit });
-    setDrafting(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    form.setFieldValue('answer', result.answer);
-    setSources(result.sources);
-  }
-
-  function onDraftClick() {
-    const current = (form.getFieldValue('answer') as string | undefined)?.trim();
-    if (!current) {
-      void generate();
-      return;
-    }
-    modal.confirm({
-      title: 'Replace your answer?',
-      content: 'The AI draft will replace what you have written in the Answer field.',
-      okText: 'Replace',
-      onOk: () => generate(),
-    });
-  }
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setSources([]);
     if (editing) {
       form.setFieldsValue({
         question: editing.question,
         category: editing.category,
         project_id: editing.project_id,
+        answer: editing.answer,
       });
     } else {
       form.resetFields();
@@ -151,46 +115,24 @@ export function AnswerFormDrawer({ open, editing, projects, onClose, onSubmit, a
             options={projects.map((project) => ({ value: project.id, label: project.name }))}
           />
         </Form.Item>
-        {!editing ? (
-          <>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <label htmlFor="answer-field" className="text-[14px] font-semibold text-[#0F1222]">
-                Answer
-              </label>
-              {ai === 'ready' ? (
-                <Button size="small" icon={<Sparkles size={14} />} loading={drafting} onClick={onDraftClick}>
-                  Draft with AI
-                </Button>
-              ) : (
-                <Tooltip title={AI_UNAVAILABLE[ai]}>
-                  <span>
-                    <Button size="small" icon={<Sparkles size={14} />} disabled>
-                      Draft with AI
-                    </Button>
-                  </span>
-                </Tooltip>
-              )}
-            </div>
-            <Form.Item
-              name="answer"
-              rules={[{ max: 10000 }]}
-              extra={
-                sources.length ? (
-                  <span>Drafted from {sources.map((src) => src.title).join(', ')}. Review it before saving.</span>
-                ) : undefined
-              }
-            >
-              <Input.TextArea
-                id="answer-field"
-                aria-label="Answer"
-                autoSize={{ minRows: 6, maxRows: 14 }}
-                maxLength={10000}
-                showCount
-                placeholder="Write the answer you want to reuse, or draft one from your approved stories."
-              />
-            </Form.Item>
-          </>
-        ) : null}
+        <Form.Item name="answer" label="Answer" rules={[{ max: 10000 }]}>
+          <Input.TextArea
+            id="answer-field"
+            aria-label="Answer"
+            autoSize={{ minRows: 6, maxRows: 14 }}
+            maxLength={Math.min(charLimit || 2000, 10000)}
+            showCount
+            placeholder="Write the answer you want to reuse, or generate one from your saved information."
+          />
+        </Form.Item>
+        <AiAssist
+          field="answer"
+          value={(Form.useWatch('answer', form) as string | undefined) ?? ''}
+          charLimit={Math.min(charLimit || 2000, 4000)}
+          contextHint={(Form.useWatch('question', form) as string | undefined) ?? 'Saved answer'}
+          onApply={(text) => form.setFieldValue('answer', text)}
+        />
+        {ai !== 'ready' ? <p className="mt-2 text-[12.5px] text-[#6B7280]">{AI_UNAVAILABLE[ai]}</p> : null}
       </Form>
     </Drawer>
   );

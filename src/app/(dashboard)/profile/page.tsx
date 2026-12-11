@@ -7,7 +7,10 @@ export default async function ProfilePage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from('profiles').select('*').eq('user_id', user!.id).maybeSingle();
+  const [{ data: profile }, { data: resumes }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('user_id', user!.id).maybeSingle(),
+    supabase.from('resumes').select('id').eq('user_id', user!.id).order('created_at', { ascending: false }).limit(1),
+  ]);
 
   let avatarUrl: string | null = null;
   if (profile?.avatar_path) {
@@ -18,7 +21,7 @@ export default async function ProfilePage() {
   return (
     <div>
       <PageHeader title="My Profile" description="The details Draftly reuses across every application." />
-      <ProfileForm profile={profile} email={user?.email} avatarUrl={avatarUrl} />
+      <ProfileForm profile={profile} email={user?.email} avatarUrl={avatarUrl} resumeId={resumes?.[0]?.id ?? null} />
     </div>
   );
 }

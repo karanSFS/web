@@ -106,7 +106,11 @@ test.describe('Phase 2D semantic index and drafting', () => {
       await page.getByLabel('Email').fill(email);
       await page.getByLabel('Password').fill(password);
       await page.getByRole('button', { name: 'Sign in' }).click();
-      await page.waitForURL('**/overview');
+      await page.waitForURL(/\/(overview|onboarding)/, { timeout: 20000 });
+      if (page.url().includes('/onboarding')) {
+        await page.getByRole('button', { name: 'Skip for now' }).click();
+        await page.waitForURL('**/overview');
+      }
 
       await page.goto('/knowledge-base');
       const indexing = page.getByRole('region', { name: 'AI indexing' });

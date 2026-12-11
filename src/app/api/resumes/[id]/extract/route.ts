@@ -1,4 +1,5 @@
 import { supplementExtraction } from '@/lib/ai/resume-extract';
+import { enrichProjectsFromPages } from '@/lib/firecrawl';
 import { readResumeDocument, ResumeReadError } from '@/lib/resume-document';
 import { parseResume } from '@/lib/resume-parser';
 import { buildReview, loadReviewContext } from '@/lib/resume-review';
@@ -63,6 +64,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     const refined = await supplementExtraction(extracted, document.lines);
     extracted = refined.extracted;
     if (refined.warning) extracted.warnings = [...(extracted.warnings ?? []), refined.warning];
+    extracted = await enrichProjectsFromPages(extracted);
     await stage('review');
     const context = await loadReviewContext(supabase, user.id);
     let review;

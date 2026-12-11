@@ -1,5 +1,6 @@
 'use client';
 
+import { AiAssist } from '@/components/ai/AiAssist';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Chip, IconTile, Panel, initialsOf, toneFor } from '@/components/ui/primitives';
 import { createClient } from '@/lib/supabase/client';
@@ -39,6 +40,7 @@ export function ExperienceManager({ initial, userId }: { initial: WorkExperience
   const [error, setError] = useState<string | null>(null);
   const [form] = Form.useForm<FormValues>();
   const isCurrent = Form.useWatch('is_current', form);
+  const watched = Form.useWatch([], form) as FormValues | undefined;
 
   const sorted = useMemo(
     () =>
@@ -336,11 +338,25 @@ export function ExperienceManager({ initial, userId }: { initial: WorkExperience
             <Checkbox>I currently work here</Checkbox>
           </Form.Item>
           <Form.Item label="Description" name="description">
-            <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} placeholder="What you owned in this role" />
+            <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} placeholder="What you owned in this role" maxLength={4000} />
           </Form.Item>
+          <AiAssist
+            field="experience description"
+            value={watched?.description ?? editing?.description ?? ''}
+            charLimit={4000}
+            contextHint={[watched?.title, watched?.company].filter(Boolean).join(' at ')}
+            onApply={(text) => form.setFieldValue('description', text)}
+          />
           <Form.Item label="Highlights" name="highlights" extra="One outcome per line. Each line becomes a bullet.">
-            <Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} placeholder="Cut page load time by 40%" />
+            <Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} placeholder="Cut page load time by 40%" maxLength={4000} />
           </Form.Item>
+          <AiAssist
+            field="experience highlights"
+            value={watched?.highlights ?? editing?.highlights ?? ''}
+            charLimit={4000}
+            contextHint={[watched?.title, watched?.company].filter(Boolean).join(' at ')}
+            onApply={(text) => form.setFieldValue('highlights', text)}
+          />
         </Form>
       </Drawer>
     </div>

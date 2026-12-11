@@ -2,6 +2,7 @@ import { OverviewView, type SetupItem } from '@/components/overview/OverviewView
 import { aiAvailability } from '@/lib/ai/draft';
 import { indexStatus } from '@/lib/ai/knowledge';
 import { missingQuestions } from '@/lib/missing-questions';
+import { displayFirstName, meaningfulHeadline, meaningfulLocation, meaningfulName } from '@/lib/profile-quality';
 import { createClient } from '@/lib/supabase/server';
 
 type OverviewPageProps = {
@@ -32,8 +33,7 @@ export default async function OverviewPage({ searchParams }: OverviewPageProps) 
     indexStatus(supabase, userId).catch(() => null),
   ]);
 
-  const firstName =
-    profile?.first_name || profile?.full_name?.split(/\s+/)[0] || user?.email?.split('@')[0] || 'there';
+  const firstName = displayFirstName(profile, user?.email);
 
   const experienceRows = experience.data ?? [];
   const educationRows = education.data ?? [];
@@ -42,18 +42,18 @@ export default async function OverviewPage({ searchParams }: OverviewPageProps) 
   const latest = resumeRows[0] ?? null;
 
   const essential = [
-    Boolean(profile?.full_name?.trim()),
+    meaningfulName(profile?.full_name, user?.email),
     Boolean(profile?.phone?.trim() || profile?.email?.trim()),
-    Boolean(profile?.headline?.trim() || profile?.location?.trim()),
+    meaningfulHeadline(profile?.headline) || meaningfulLocation(profile?.location),
     experienceRows.length > 0 || educationRows.length > 0,
   ];
   const essentialDone = essential.filter(Boolean).length;
   const profileReady = essentialDone === essential.length;
 
   const missingEssential: string[] = [];
-  if (!profile?.full_name?.trim()) missingEssential.push('full name');
+  if (!meaningfulName(profile?.full_name, user?.email)) missingEssential.push('full name');
   if (!profile?.phone?.trim() && !profile?.email?.trim()) missingEssential.push('contact details');
-  if (!profile?.location?.trim() && !profile?.headline?.trim()) missingEssential.push('title or location');
+  if (!meaningfulLocation(profile?.location) && !meaningfulHeadline(profile?.headline)) missingEssential.push('title or location');
   if (!experienceRows.length && !educationRows.length) missingEssential.push('experience or education');
 
   const needsDetails = projectRows.filter((project) => project.needs_details);

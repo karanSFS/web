@@ -1,5 +1,6 @@
 'use client';
 
+import { AiAssist } from '@/components/ai/AiAssist';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Chip, FilterPills, IconTile, Panel, initialsOf, toneFor } from '@/components/ui/primitives';
 import { createClient } from '@/lib/supabase/client';
@@ -45,6 +46,7 @@ export function ProjectManager({ initial, userId }: { initial: Project[]; userId
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form] = Form.useForm<FormValues>();
+  const watched = Form.useWatch([], form) as FormValues | undefined;
 
   const sorted = useMemo(
     () => [...items].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))),
@@ -422,17 +424,33 @@ export function ProjectManager({ initial, userId }: { initial: Project[]; userId
             </Form.Item>
           </div>
           <Form.Item label="Summary" name="summary">
-            <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} placeholder="One or two sentences about the project." />
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} placeholder="One or two sentences about the project." maxLength={2000} />
           </Form.Item>
+          <AiAssist
+            field="project summary"
+            value={watched?.summary ?? editing?.summary ?? ''}
+            charLimit={2000}
+            contextHint={watched?.name || form.getFieldValue('name') || 'Project summary'}
+            onApply={(text) => form.setFieldValue('summary', text)}
+          />
           <Form.Item label="Technologies" name="technologies" extra="Press Enter or comma after each technology.">
             <Select mode="tags" tokenSeparators={[',']} open={false} suffixIcon={null} placeholder="React, TypeScript, Postgres" />
           </Form.Item>
 
           <p className="mb-3 mt-6 text-[13px] font-bold uppercase tracking-[0.06em] text-[#6B7280]">Story</p>
           {STORY_FIELDS.map((f) => (
-            <Form.Item key={f.key} label={f.label} name={f.key} extra={f.hint}>
-              <Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} />
-            </Form.Item>
+            <div key={f.key}>
+              <Form.Item label={f.label} name={f.key} extra={f.hint}>
+                <Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} />
+              </Form.Item>
+              <AiAssist
+                field={f.label}
+                value={watched?.[f.key] ?? editing?.[f.key] ?? ''}
+                charLimit={2000}
+                contextHint={`${watched?.name || 'Project'} ${f.label}`}
+                onApply={(text) => form.setFieldValue(f.key, text)}
+              />
+            </div>
           ))}
 
           <div className="mt-2 flex items-start justify-between gap-4 rounded-[14px] bg-[#F6F7F9] p-4">

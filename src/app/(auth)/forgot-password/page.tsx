@@ -1,6 +1,7 @@
 'use client';
 
 import { AuthShell } from '@/components/auth/AuthShell';
+import { friendlyAuthError, markMailSent, remainingCooldown } from '@/lib/auth-email';
 import { createClient } from '@/lib/supabase/client';
 import { Alert, Button, Form, Input } from 'antd';
 import Link from 'next/link';
@@ -12,18 +13,36 @@ export default function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false);
 
   async function onFinish(values: { email: string }) {
+    const email = values.email.trim();
+    const wait = remainingCooldown('recover', email);
+    if (wait > 0) {
+      setError(`Please wait ${Math.ceil(wait / 1000)} seconds before requesting another reset email.`);
+      return;
+    }
     setLoading(true);
     setError(null);
     setInfo(null);
+    const gate = await fetch('/api/auth/mail-gate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, action: 'recover' }),
+    });
+    const gateBody = (await gate.json().catch(() => ({}))) as { error?: string };
+    if (!gate.ok) {
+      setLoading(false);
+      setError(gateBody.error ?? 'Please wait before requesting another reset email.');
+      return;
+    }
     const supabase = createClient();
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(values.email.trim(), {
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
     });
     setLoading(false);
     if (resetError) {
-      setError(resetError.message);
+      setError(friendlyAuthError(resetError));
       return;
     }
+    markMailSent('recover', email);
     setInfo('If that email is registered, a reset link is on its way.');
   }
 

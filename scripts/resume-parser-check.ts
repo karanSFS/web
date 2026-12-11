@@ -109,6 +109,58 @@ const overlap = parseResume(
 assert((overlap.total_experience_months ?? 0) < 40, 'Overlapping employment should not be double-counted');
 assert((overlap.total_experience_months ?? 0) > 0, 'Total experience should be calculated when dates exist');
 
+const emailName = parseResume(['LOCATION', 'Email', 'Alex Morgan', 'Frontend Developer', 'Skills', 'React, TypeScript'], 1);
+assert(emailName.fullName !== 'LOCATION', 'Section headings should not become names');
+assert(emailName.headline !== 'LOCATION', 'Section headings should not become headlines');
+
+const combined = parseResume(
+  ['Alex Morgan', 'Technical Skills', 'Core Languages', 'JavaScript (ES6+) TypeScript HTML5', 'CSS3 SQL', 'Frontend & UI'],
+  1,
+);
+assert(combined.skills.includes('TypeScript') && combined.skills.includes('HTML5'), 'Space-separated skills should become individual tags');
+assert(combined.skills.includes('JavaScript (ES6+)'), 'Multi-word skills should stay together');
+assert(!combined.skills.some((skill) => /core languages|frontend/i.test(skill)), 'Skill category headings should be removed');
+
+const contactSummary = parseResume(
+  ['Alex Morgan', 'Contact & Profiles', 'Alex Morgan', 'EMAIL', 'alex@example.com', 'PHONE', '+1 555 0100'],
+  1,
+);
+assert(!contactSummary.summary || !/@|555/.test(contactSummary.summary), 'Professional summaries should not keep raw contact information');
+
+async function checkAttachedResume() {
+  const candidates = [
+    process.env.DRAFTLY_TEST_RESUME,
+    '/Users/reactnative-7/.cursor/projects/Users-reactnative-7-Documents-Karan-SFS/attachments/0e625fe7-3a9a-47d5-a10e-436abee814be/cv.pdf',
+  ].filter((value): value is string => Boolean(value));
+  const { existsSync, readFileSync } = await import('node:fs');
+  const path = candidates.find((item) => existsSync(item));
+  if (!path) {
+    console.log('attached-resume-skipped');
+    return;
+  }
+  const { extractTextItems, getDocumentProxy } = await import('unpdf');
+  const bytes = new Uint8Array(readFileSync(path));
+  const pdf = await getDocumentProxy(bytes);
+  const { totalPages, items } = await extractTextItems(pdf);
+  const parsed = parseResume(linesFromItems(items as PositionedText[][]), totalPages);
+  assert(parsed.fullName === 'Karan Kumar', `Expected full name from the attached resume, found ${parsed.fullName}`);
+  assert(parsed.headline?.startsWith('Frontend Developer'), `Expected headline from the attached resume, found ${parsed.headline}`);
+  assert(parsed.location === 'Punjab, India', `Expected location from the attached resume, found ${parsed.location}`);
+  assert(parsed.summary && !/@|linkedin|github|\+91/i.test(parsed.summary), 'Attached resume summary should not include contact details');
+  assert(parsed.skills.includes('TypeScript') && parsed.skills.includes('Next.js (App Router)'), 'Attached resume skills should be separated');
+  assert(!parsed.skills.some((skill) => /core languages|integrations & tools/i.test(skill)), 'Attached resume skill headings should be removed');
+  const names = (parsed.projects ?? []).map((project) => project.name);
+  for (const expected of ['SYNCRO', 'BirthFlow', 'SossRank', 'Market Ember', 'DocBot.One', 'Vora']) {
+    assert(names.includes(expected), `Expected project ${expected} from the attached resume, found ${names.join(', ')}`);
+  }
+  assert(parsed.projects?.find((project) => project.name === 'SYNCRO')?.url?.includes('syncro.net.in'), 'SYNCRO URL should be separated from the project name');
+  assert((parsed.projects?.length ?? 0) >= 6, 'Incomplete projects from the attached resume should be kept');
+  assert((parsed.experiences?.length ?? 0) >= 2, 'Experience from the attached resume should be kept');
+  console.log('attached-resume-passed');
+}
+
+await checkAttachedResume();
+
 console.log(
   JSON.stringify({
     columns: lines,

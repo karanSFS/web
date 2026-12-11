@@ -92,6 +92,12 @@ test.describe('Phase 2B pages', () => {
       await page.getByLabel('Email').fill(email);
       await page.getByLabel('Password').fill(password);
       await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.waitForURL(/\/(overview|onboarding)/, { timeout: 20000 });
+      if (page.url().includes('/onboarding')) {
+        await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible();
+        await expect(page.locator('aside')).toHaveCount(0);
+        await page.getByRole('button', { name: 'Skip for now' }).click();
+      }
       await expect(page.getByRole('heading', { name: greeting })).toBeVisible({ timeout: 20000 });
 
       await page.goto('/profile');

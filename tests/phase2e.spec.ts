@@ -236,7 +236,11 @@ test.describe('Phase 2E extension sync and assistant', () => {
       await web.getByLabel('Email').fill(email);
       await web.getByLabel('Password').fill(password);
       await web.getByRole('button', { name: 'Sign in' }).click();
-      await web.waitForURL(/\/overview/, { timeout: 30000 });
+      await web.waitForURL(/\/(overview|onboarding)/, { timeout: 30000 });
+      if (web.url().includes('/onboarding')) {
+        await web.getByRole('button', { name: 'Skip for now' }).click();
+        await web.waitForURL(/\/overview/, { timeout: 20000 });
+      }
       await expect(web.getByRole('link', { name: /Extension linked/ }).first()).toBeVisible();
       await web.goto(`${baseURL}/settings#extension`);
       const linked = web.getByRole('list', { name: 'Linked browsers' });

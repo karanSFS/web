@@ -6,6 +6,8 @@ import type {
   ResumeExtraction,
   WorkExperience,
 } from '@/lib/database.types';
+import { generatedName } from '@/lib/profile-quality';
+import { separateProjectIdentity } from '@/lib/resume-parser';
 import { projectMessage, resumeReviewSchema, type ResumeReview, type ReviewField } from '@/lib/resume-schema';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -53,7 +55,16 @@ export function buildReview(
     field('phone', 'Phone', extracted.phone, profile?.phone),
     field('location', 'Location', extracted.location, profile?.location),
     field('headline', 'Professional title', extracted.headline ?? extracted.current_title, profile?.headline),
-    field('summary', 'Professional summary', extracted.summary, profile?.summary),
+    field(
+      'summary',
+      'Professional summary',
+      extracted.summary
+        ?.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, ' ')
+        .replace(/\+?\d[\d\s().-]{7,18}\d/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || null,
+      profile?.summary,
+    ),
     field('linkedin_url', 'LinkedIn', extracted.links.linkedin, profile?.linkedin_url),
     field('github_url', 'GitHub', extracted.links.github, profile?.github_url),
     field('website_url', 'Website', extracted.links.website, profile?.website_url),
@@ -121,18 +132,19 @@ export function buildReview(
   const reviewProjects = (extracted.projects ?? [])
     .filter((item) => item.name?.trim())
     .map((item, index) => {
-      const match = projects.find((row) => norm(row.name) === norm(item.name));
+      const separated = separateProjectIdentity(item.name, item.url);
+      const match = projects.find((row) => norm(row.name) === norm(separated.name) || norm(row.name) === norm(item.name));
       const conflict = Boolean(match?.confirmed && item.summary && match.summary && norm(item.summary) !== norm(match.summary));
       const needs = Boolean(item.needs_details || !item.summary || !item.contributions);
       return {
         id: `project-${index}`,
         include: !conflict,
         applyChanges: false,
-        name: item.name.trim(),
+        name: separated.name,
         role: item.role,
         summary: item.summary,
         technologies: item.technologies ?? [],
-        url: item.url,
+        url: separated.url ?? item.url,
         github_url: item.github_url ?? null,
         features: item.features ?? null,
         responsibilities: item.responsibilities ?? null,
@@ -213,10 +225,13 @@ export async function confirmReview(
       }
       void key;
     }
-    if (typeof patch.full_name === 'string') {
-      const parts = patch.full_name.trim().split(/\s+/);
-      if (blank(profile.first_name)) patch.first_name = parts[0] ?? null;
-      if (blank(profile.last_name) && parts.length > 1) patch.last_name = parts.slice(1).join(' ');
+    const nameSource = typeof patch.full_name === 'string' ? patch.full_name : profile.full_name;
+    if (nameSource?.trim()) {
+      const parts = nameSource.trim().split(/\s+/);
+      if (generatedName(profile.first_name, profile.email)) patch.first_name = parts[0] ?? null;
+      if ((blank(profile.last_name) || generatedName(profile.last_name, profile.email)) && parts.length > 1) {
+        patch.last_name = parts.slice(1).join(' ');
+      }
     }
     if (review.includeSkills && review.skills.length) {
       const have = new Set((profile.skills ?? []).map((skill) => skill.toLowerCase()));
@@ -341,6 +356,7 @@ export async function confirmReview(
     const needs = !item.contributions?.trim() || !item.challenges?.trim() || !item.solutions?.trim();
     if (match) {
       const patch: Database['public']['Tables']['projects']['Update'] = {};
+      if (item.applyChanges && item.name.trim() && match.name !== item.name.trim()) patch.name = item.name.trim();
       if (blank(match.summary) && item.summary) patch.summary = item.summary;
       if (blank(match.role) && item.role) patch.role = item.role;
       if ((!match.technologies || match.technologies.length === 0) && item.technologies.length) patch.technologies = item.technologies;

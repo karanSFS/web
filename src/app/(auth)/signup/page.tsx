@@ -2,6 +2,7 @@ import { AuthShell } from '@/components/auth/AuthShell';
 import { SignupForm } from '@/components/auth/SignupForm';
 import { googleSignInEnabled } from '@/lib/supabase/providers';
 import Link from 'next/link';
+import { Suspense } from 'react';
 
 export default async function SignupPage() {
   const google = await googleSignInEnabled();
@@ -18,7 +19,9 @@ export default async function SignupPage() {
         </>
       }
     >
-      <SignupForm google={google} />
+      <Suspense fallback={<div className="h-56 animate-pulse rounded-[12px] bg-[#ECEDEF]" />}>
+        <SignupForm google={google} />
+      </Suspense>
     </AuthShell>
   );
 }

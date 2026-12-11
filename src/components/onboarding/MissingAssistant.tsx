@@ -1,5 +1,6 @@
 'use client';
 
+import { AiAssist } from '@/components/ai/AiAssist';
 import { missingQuestions, type MissingQuestion } from '@/lib/missing-questions';
 import type { EducationEntry, Profile, Project, WorkExperience } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/client';
@@ -109,25 +110,6 @@ export function MissingAssistant({ userId, onDone, onLater }: Props) {
     setIndex(0);
   }
 
-  async function rewrite() {
-    if (!value.trim()) return;
-    setBusy(true);
-    try {
-      const response = await fetch('/api/onboarding/rewrite', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: value }),
-      });
-      const body = (await response.json()) as { text?: string; error?: string };
-      if (body.text) setValue(body.text);
-      else setNote(body.error ?? 'The rewrite could not be completed.');
-    } catch {
-      setNote('The rewrite could not be completed. Your original answer is unchanged.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (!ready) return <p className="text-[14px] text-[#6B7280]">Checking which details are still missing…</p>;
 
   if (!questions.length) {
@@ -190,17 +172,21 @@ export function MissingAssistant({ userId, onDone, onLater }: Props) {
           })}
         </div>
       ) : current.kind === 'textarea' ? (
-        <Input.TextArea
-          className="mt-3"
-          rows={4}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          onBlur={() => {
-            if (value.trim()) void persist(value, false);
-          }}
-          placeholder={current.placeholder}
-          aria-label={current.prompt}
-        />
+        <>
+          <Input.TextArea
+            className="mt-3"
+            rows={4}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onBlur={() => {
+              if (value.trim()) void persist(value, false);
+            }}
+            placeholder={current.placeholder}
+            aria-label={current.prompt}
+            maxLength={2000}
+          />
+          <AiAssist field={current.group} value={value} charLimit={2000} contextHint={current.prompt} onApply={setValue} />
+        </>
       ) : (
         <Input
           className="mt-3"
@@ -220,15 +206,9 @@ export function MissingAssistant({ userId, onDone, onLater }: Props) {
         <Button disabled={index === 0 || busy} onClick={() => setIndex((prev) => Math.max(0, prev - 1))}>
           Back
         </Button>
-        <Button disabled={busy} onClick={() => setIndex((prev) => Math.min(questions.length - 1, prev + 1))}>
-          Skip
-        </Button>
-        <Button disabled={busy} onClick={() => void persist(null, true)}>
-          Not applicable
-        </Button>
-        {current.kind === 'textarea' || current.kind === 'text' ? (
-          <Button disabled={busy || !value.trim()} onClick={() => void rewrite()}>
-            Rewrite
+        {current.optional ? (
+          <Button disabled={busy} onClick={() => void persist(null, true)}>
+            Not applicable
           </Button>
         ) : null}
         <Button type="primary" loading={busy} disabled={!value.trim()} onClick={() => void persist(value, false)}>

@@ -20,7 +20,30 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      const response = NextResponse.redirect(`${origin}${next}`);
+      let destination = next;
+      if (!next.startsWith('/settings')) {
+        const {
+          data: { user: signedIn },
+        } = await supabase.auth.getUser();
+        if (signedIn) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('onboarding_status, onboarding_skipped')
+            .eq('user_id', signedIn.id)
+            .maybeSingle();
+          const unfinished =
+            profile &&
+            !profile.onboarding_skipped &&
+            profile.onboarding_status !== 'skipped' &&
+            profile.onboarding_status !== 'complete' &&
+            (profile.onboarding_status === 'pending' || profile.onboarding_status === 'in_progress');
+          if (unfinished) destination = '/onboarding';
+        }
+      }
+      const response = NextResponse.redirect(`${origin}${destination}`);
+      if (destination === '/onboarding') {
+        response.cookies.set('draftly_next', next, { path: '/', maxAge: 60 * 60, sameSite: 'lax' });
+      }
       if (next.startsWith('/settings') && next.includes('delete_reauth=1')) {
         const secret = deletionSecret();
         const store = await cookies();

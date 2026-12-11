@@ -89,7 +89,7 @@ export const resumeReviewSchema = z.object({
   experiences: z.array(reviewExperienceSchema).max(20),
   education: z.array(reviewEducationSchema).max(12),
   projects: z.array(reviewProjectSchema).max(24),
-  skills: z.array(z.string().max(40)).max(60),
+  skills: z.array(z.string().max(48)).max(60),
   certifications: z.array(z.string().max(160)).max(20),
   languages: z.array(z.string().max(80)).max(20),
   awards: z.array(z.string().max(160)).max(20),

@@ -1,9 +1,12 @@
 'use client';
 
+import { AiAssist } from '@/components/ai/AiAssist';
 import { LandscapeBanner } from '@/components/overview/Illustrations';
 import { SkillTags } from '@/components/profile/SkillTags';
+import { ResumeReanalyze } from '@/components/resume/ResumeReanalyze';
 import { Panel, PanelHeading, initialsOf } from '@/components/ui/primitives';
 import type { Profile } from '@/lib/database.types';
+import { generatedName, meaningfulHeadline, meaningfulLocation, meaningfulName, meaningfulSummary } from '@/lib/profile-quality';
 import { createClient } from '@/lib/supabase/client';
 import { Alert, App, Button, Form, Input, Select, Tooltip } from 'antd';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -34,11 +37,14 @@ const URL_RULE = {
 
 const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
-function initialValues(profile: Profile | null): Values {
+function initialValues(profile: Profile | null, email?: string | null): Values {
+  const accountEmail = email ?? profile?.email;
   return {
     full_name: profile?.full_name ?? '',
-    first_name: profile?.first_name ?? '',
-    last_name: profile?.last_name ?? '',
+    first_name: generatedName(profile?.first_name, accountEmail) ? profile?.full_name?.trim().split(/\s+/)[0] ?? '' : profile?.first_name ?? '',
+    last_name: generatedName(profile?.last_name, accountEmail)
+      ? profile?.full_name?.trim().split(/\s+/).slice(1).join(' ') ?? ''
+      : profile?.last_name ?? '',
     phone: profile?.phone ?? '',
     headline: profile?.headline ?? '',
     location: profile?.location ?? '',
@@ -56,10 +62,12 @@ export function ProfileForm({
   profile,
   email,
   avatarUrl,
+  resumeId,
 }: {
   profile: Profile | null;
   email?: string | null;
   avatarUrl?: string | null;
+  resumeId?: string | null;
 }) {
   const router = useRouter();
   const { message } = App.useApp();
@@ -71,7 +79,8 @@ export function ProfileForm({
   const [avatarBusy, setAvatarBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const watched = Form.useWatch([], form) as Values | undefined;
-  const values = watched ?? initialValues(profile);
+  const values = watched ?? initialValues(profile, email);
+  const [editingSection, setEditingSection] = useState<string | null>(null);
 
   useEffect(() => {
     if (!dirty) return;
@@ -82,15 +91,15 @@ export function ProfileForm({
 
   const checklist = useMemo(
     () => [
-      { label: 'Full name', done: Boolean(values.full_name?.trim()) },
-      { label: 'Headline', done: Boolean(values.headline?.trim()) },
+      { label: 'Full name', done: meaningfulName(values.full_name, email) },
+      { label: 'Headline', done: meaningfulHeadline(values.headline) },
       { label: 'Phone', done: Boolean(values.phone?.trim()) },
-      { label: 'Location', done: Boolean(values.location?.trim()) },
+      { label: 'Location', done: meaningfulLocation(values.location) },
       { label: 'LinkedIn', done: Boolean(values.linkedin_url?.trim()) },
-      { label: 'About you', done: Boolean(values.summary?.trim()) },
+      { label: 'About you', done: meaningfulSummary(values.summary) },
       { label: 'At least 3 skills', done: (values.skills?.length ?? 0) >= 3 },
     ],
-    [values],
+    [values, email],
   );
   const doneCount = checklist.filter((item) => item.done).length;
   const pct = Math.round((doneCount / checklist.length) * 100);
@@ -104,6 +113,21 @@ export function ProfileForm({
     setError(null);
     const supabase = createClient();
     const fullName = next.full_name?.trim() || '';
+    if (!meaningfulName(fullName, email)) {
+      setSaving(false);
+      setError('Enter a real full name. Email usernames and section headings cannot be used.');
+      return;
+    }
+    if (next.headline?.trim() && !meaningfulHeadline(next.headline)) {
+      setSaving(false);
+      setError('Enter a professional headline rather than a section heading.');
+      return;
+    }
+    if (next.location?.trim() && !meaningfulLocation(next.location)) {
+      setSaving(false);
+      setError('Enter a location rather than a section heading.');
+      return;
+    }
     const parts = fullName.split(/\s+/);
     const { error: updateError } = await supabase
       .from('profiles')
@@ -201,7 +225,7 @@ export function ProfileForm({
       form={form}
       layout="vertical"
       requiredMark={false}
-      initialValues={initialValues(profile)}
+      initialValues={initialValues(profile, email)}
       onValuesChange={() => setDirty(true)}
       onFinish={onFinish}
       scrollToFirstError
@@ -294,12 +318,26 @@ export function ProfileForm({
       </Panel>
 
       {error ? <Alert type="error" showIcon title={error} className="mt-4" /> : null}
+      {resumeId ? <div className="mt-4"><ResumeReanalyze resumeId={resumeId} /></div> : null}
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="space-y-5">
-          <Panel className="p-5 sm:p-6">
-            <PanelHeading title="Identity" description="How your name and role appear on applications." />
-            <div className="mt-5 grid gap-x-4 sm:grid-cols-2">
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="space-y-4">
+          <Panel className="p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <PanelHeading title="Identity" description="How your name and role appear on applications." />
+              <Button size="small" onClick={() => setEditingSection(editingSection === 'identity' ? null : 'identity')}>
+                {editingSection === 'identity' ? 'Done' : 'Edit'}
+              </Button>
+            </div>
+            {editingSection !== 'identity' ? (
+              <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">Full name</dt><dd className="m-0 text-[15px] font-semibold">{values.full_name || 'Not added'}</dd></div>
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">Headline</dt><dd className="m-0 text-[15px] font-semibold">{values.headline || 'Not added'}</dd></div>
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">First name</dt><dd className="m-0 text-[15px] font-semibold">{values.first_name || 'Not added'}</dd></div>
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">Last name</dt><dd className="m-0 text-[15px] font-semibold">{values.last_name || 'Not added'}</dd></div>
+              </dl>
+            ) : null}
+            <div className={`mt-4 grid gap-x-4 sm:grid-cols-2 ${editingSection === 'identity' ? '' : 'hidden'}`}>
               <Form.Item
                 label="Full name"
                 name="full_name"
@@ -310,6 +348,18 @@ export function ProfileForm({
               <Form.Item label="Headline" name="headline" rules={[{ max: 120 }]}>
                 <Input placeholder="Frontend engineer, React and TypeScript" />
               </Form.Item>
+              <div className="sm:col-span-2">
+                <AiAssist
+                  field="headline"
+                  value={values.headline ?? ''}
+                  charLimit={120}
+                  contextHint="Professional headline"
+                  onApply={(text) => {
+                    form.setFieldValue('headline', text);
+                    setDirty(true);
+                  }}
+                />
+              </div>
               <Form.Item label="First name" name="first_name">
                 <Input autoComplete="given-name" />
               </Form.Item>
@@ -319,9 +369,20 @@ export function ProfileForm({
             </div>
           </Panel>
 
-          <Panel className="p-5 sm:p-6">
-            <PanelHeading title="Contact" description="Used to fill contact fields on application forms." />
-            <div className="mt-5 grid gap-x-4 sm:grid-cols-2">
+          <Panel className="p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <PanelHeading title="Contact" description="Used to fill contact fields on application forms." />
+              <Button size="small" onClick={() => setEditingSection(editingSection === 'contact' ? null : 'contact')}>
+                {editingSection === 'contact' ? 'Done' : 'Edit'}
+              </Button>
+            </div>
+            {editingSection !== 'contact' ? (
+              <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">Phone</dt><dd className="m-0 text-[15px] font-semibold">{values.phone || 'Not added'}</dd></div>
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">Location</dt><dd className="m-0 text-[15px] font-semibold">{values.location || 'Not added'}</dd></div>
+              </dl>
+            ) : null}
+            <div className={`mt-4 grid gap-x-4 sm:grid-cols-2 ${editingSection === 'contact' ? '' : 'hidden'}`}>
               <Form.Item label="Email">
                 <Input value={email || profile?.email || ''} disabled />
               </Form.Item>
@@ -350,9 +411,22 @@ export function ProfileForm({
             </div>
           </Panel>
 
-          <Panel className="p-5 sm:p-6">
-            <PanelHeading title="About and skills" description="A short summary and the skills you want to highlight." />
-            <div className="mt-5">
+          <Panel className="p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <PanelHeading title="About and skills" description="A short summary and the skills you want to highlight." />
+              <Button size="small" onClick={() => setEditingSection(editingSection === 'about' ? null : 'about')}>
+                {editingSection === 'about' ? 'Done' : 'Edit'}
+              </Button>
+            </div>
+            {editingSection !== 'about' ? (
+              <div className="mt-4">
+                <p className="m-0 text-[14.5px] leading-relaxed text-[#3F4554]">{values.summary || 'No summary added yet.'}</p>
+                <div className="mt-3">
+                  <SkillTags value={values.skills ?? []} onChange={(skills) => { form.setFieldValue('skills', skills); setDirty(true); }} />
+                </div>
+              </div>
+            ) : null}
+            <div className={`mt-4 ${editingSection === 'about' ? '' : 'hidden'}`}>
               <Form.Item label="About you" name="summary" rules={[{ max: 2000 }]}>
                 <Input.TextArea
                   autoSize={{ minRows: 3, maxRows: 8 }}
@@ -361,15 +435,36 @@ export function ProfileForm({
                   placeholder="Two or three sentences about your focus and strengths."
                 />
               </Form.Item>
+              <AiAssist
+                field="summary"
+                value={values.summary ?? ''}
+                charLimit={2000}
+                contextHint="Professional summary"
+                onApply={(text) => {
+                  form.setFieldValue('summary', text);
+                  setDirty(true);
+                }}
+              />
               <Form.Item label="Skills" name="skills" className="!mb-0">
                 <SkillTags />
               </Form.Item>
             </div>
           </Panel>
 
-          <Panel className="p-5 sm:p-6">
-            <PanelHeading title="Links" description="Profiles and portfolios employers often ask for." />
-            <div className="mt-5 grid gap-x-4 sm:grid-cols-2">
+          <Panel className="p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <PanelHeading title="Links" description="Profiles and portfolios employers often ask for." />
+              <Button size="small" onClick={() => setEditingSection(editingSection === 'links' ? null : 'links')}>
+                {editingSection === 'links' ? 'Done' : 'Edit'}
+              </Button>
+            </div>
+            {editingSection !== 'links' ? (
+              <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">LinkedIn</dt><dd className="m-0 break-all text-[14px] font-semibold">{values.linkedin_url || 'Not added'}</dd></div>
+                <div><dt className="text-[12px] font-semibold text-[#6B7280]">GitHub</dt><dd className="m-0 break-all text-[14px] font-semibold">{values.github_url || 'Not added'}</dd></div>
+              </dl>
+            ) : null}
+            <div className={`mt-4 grid gap-x-4 sm:grid-cols-2 ${editingSection === 'links' ? '' : 'hidden'}`}>
               <Form.Item label="LinkedIn" name="linkedin_url" rules={[URL_RULE]}>
                 <Input placeholder="https://linkedin.com/in/" />
               </Form.Item>
