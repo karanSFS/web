@@ -68,6 +68,7 @@ export function PageSkeleton({ variant = 'dashboard' }: { variant?: 'dashboard' 
     return (
       <div className="min-h-svh bg-[#F8F8F6] px-4 py-8" aria-busy="true">
         <div className="mx-auto grid max-w-[1100px] gap-8 lg:grid-cols-2">
+          <Skeleton className="hidden min-h-[520px] rounded-[28px] lg:block" />
           <div className="mx-auto w-full max-w-[400px] pt-10">
             <Skeleton className="h-8 w-28" />
             <Skeleton className="mt-10 h-9 w-64" />
@@ -76,7 +77,6 @@ export function PageSkeleton({ variant = 'dashboard' }: { variant?: 'dashboard' 
             <Skeleton className="mt-4 h-12 w-full rounded-[12px]" />
             <Skeleton className="mt-4 h-12 w-full rounded-[12px]" />
           </div>
-          <Skeleton className="hidden min-h-[520px] rounded-[28px] lg:block" />
         </div>
       </div>
     );

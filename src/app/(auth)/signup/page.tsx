@@ -9,6 +9,7 @@ export default async function SignupPage() {
   return (
     <AuthShell
       scene="signup"
+      formSide="left"
       title="Create an account"
       subtitle="Sign up for a Draftly workspace."
       footer={

@@ -8,6 +8,8 @@ export default async function LoginPage() {
   const google = await googleSignInEnabled();
   return (
     <AuthShell
+      scene="login"
+      formSide="right"
       title="Welcome back"
       subtitle="Sign in to your Draftly workspace."
       footer={

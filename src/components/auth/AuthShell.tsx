@@ -1,6 +1,6 @@
 'use client';
 
-import { PageArt, type PageScene } from '@/components/art/PageArt';
+import type { PageScene } from '@/components/art/PageArt';
 import { Logo } from '@/components/brand/Logo';
 import { ConfigProvider, type ThemeConfig } from 'antd';
 import { motion } from 'framer-motion';
@@ -13,6 +13,14 @@ const AUTH_FORM_THEME: ThemeConfig = {
     Input: { controlHeight: 46, borderRadius: 10, colorBorder: '#D0D3DA', fontSize: 15 },
     Button: { controlHeight: 48, borderRadius: 10, fontSize: 15.5 },
   },
+};
+
+const AUTH_ART: Partial<Record<PageScene, string>> = {
+  login: '/auth/sunset.jpg',
+  signup: '/auth/signup.jpg',
+  verify: '/auth/verify.jpg',
+  recover: '/auth/recover.jpg',
+  reset: '/auth/reset.jpg',
 };
 
 function SunriseMark() {
@@ -41,17 +49,29 @@ export function AuthShell({
   subtitle,
   footer,
   scene = 'login',
+  formSide,
 }: {
   children: ReactNode;
   title: string;
   subtitle: string;
   footer?: ReactNode;
   scene?: PageScene;
+  formSide?: 'left' | 'right';
 }) {
+  const side = formSide ?? (scene === 'login' ? 'right' : 'left');
+  const formRight = side === 'right';
+  const art = AUTH_ART[scene] ?? AUTH_ART.login ?? '/auth/sunset.jpg';
+
   return (
     <div className="min-h-svh bg-[#F8F8F6] p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto grid min-h-[calc(100svh-24px)] max-w-[1320px] sm:min-h-[calc(100svh-32px)] lg:min-h-[calc(100svh-40px)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)] lg:gap-8">
-        <section className="flex flex-col px-3 pt-3 sm:px-6 lg:px-8 lg:pt-4">
+      <div
+        className={`mx-auto grid min-h-[calc(100svh-24px)] max-w-[1320px] sm:min-h-[calc(100svh-32px)] lg:min-h-[calc(100svh-40px)] lg:gap-8 ${
+          formRight
+            ? 'lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]'
+            : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)]'
+        }`}
+      >
+        <section className={`flex flex-col px-3 pt-3 sm:px-6 lg:px-8 lg:pt-4 ${formRight ? 'lg:order-2' : 'lg:order-1'}`}>
           <Link href="/" aria-label="Draftly home" className="w-fit">
             <Logo size={32} />
           </Link>
@@ -76,8 +96,12 @@ export function AuthShell({
           </motion.main>
         </section>
 
-        <aside aria-hidden="true" className="hidden overflow-hidden rounded-[28px] lg:block">
-          <PageArt scene={scene} variant="panel" className="h-full min-h-[640px] rounded-[28px]" />
+        <aside
+          aria-hidden="true"
+          className={`relative hidden min-h-[640px] overflow-hidden rounded-[28px] lg:block ${formRight ? 'lg:order-1' : 'lg:order-2'}`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={art} alt="" className="absolute inset-0 h-full w-full object-cover" />
         </aside>
       </div>
     </div>
