@@ -19,6 +19,7 @@ function run(command, args, cwd = app) {
 
 const tasks = [
   run(process.execPath, ['--experimental-strip-types', 'scripts/run-parser-check.mjs']),
+  run(process.execPath, ['--experimental-strip-types', 'scripts/review-build-check.mjs']),
   run(process.execPath, [existsSync(join(app, '../../node_modules/typescript/bin/tsc')) ? join(app, '../../node_modules/typescript/bin/tsc') : 'tsc', '--noEmit', '--incremental', '--pretty', 'false']),
 ];
 

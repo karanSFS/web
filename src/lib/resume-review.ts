@@ -15,6 +15,11 @@ type Client = SupabaseClient<Database>;
 
 const norm = (value: string | null | undefined) => (value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const blank = (value: string | null | undefined) => !value || !value.trim();
+const clip = (value: string | null | undefined, max: number) => {
+  const text = value?.trim() || null;
+  if (!text) return null;
+  return text.length > max ? text.slice(0, max) : text;
+};
 
 function field(
   key: string,
@@ -22,8 +27,8 @@ function field(
   value: string | null | undefined,
   current: string | null | undefined,
 ): ReviewField {
-  const next = value?.trim() || null;
-  const existing = current?.trim() || null;
+  const next = clip(value, 2000);
+  const existing = clip(current, 2000);
   let match: ReviewField['match'] = 'new';
   if (next && existing && norm(next) === norm(existing)) match = 'duplicate';
   else if (next && existing && norm(next) !== norm(existing)) match = 'conflict';
@@ -37,7 +42,7 @@ function field(
     status: !next ? 'missing_details' : match === 'conflict' ? 'needs_review' : 'extracted',
     match,
     current: existing,
-    source: next,
+    source: clip(next, 400),
   };
 }
 
@@ -83,22 +88,22 @@ export function buildReview(
       id: `exp-${index}`,
       include: !conflict,
       applyChanges: false,
-      company: item.company,
-      title: item.title,
-      location: item.location,
-      employment_type: item.employment_type,
-      start_date: item.start_date,
-      end_date: item.end_date,
-      start_label: item.start_label ?? null,
-      end_label: item.end_label ?? null,
+      company: item.company.slice(0, 160),
+      title: item.title.slice(0, 160),
+      location: clip(item.location, 300),
+      employment_type: clip(item.employment_type, 300),
+      start_date: clip(item.start_date, 300),
+      end_date: clip(item.end_date, 300),
+      start_label: clip(item.start_label, 300),
+      end_label: clip(item.end_label, 300),
       is_current: item.is_current,
-      description: item.description,
-      highlights: item.highlights,
+      description: clip(item.description, 4000),
+      highlights: clip(item.highlights, 4000),
       status: !item.start_date && !item.start_label ? 'missing_details' : conflict ? 'needs_review' : 'extracted',
       match: !match ? 'new' : conflict ? 'conflict' : changed ? 'changed' : 'duplicate',
       existingId: match?.id ?? null,
       current: match ? `${match.title} at ${match.company}` : null,
-      source: [item.title, item.company, item.start_label].filter(Boolean).join(' '),
+      source: clip([item.title, item.company, item.start_label].filter(Boolean).join(' '), 800),
     } as const;
   });
 
@@ -111,21 +116,21 @@ export function buildReview(
       id: `edu-${index}`,
       include: !conflict,
       applyChanges: false,
-      school: item.school,
-      degree: item.degree,
-      field_of_study: item.field_of_study,
-      location: item.location,
-      start_date: item.start_date,
-      end_date: item.end_date,
-      start_label: item.start_label ?? null,
-      end_label: item.end_label ?? null,
-      gpa: item.gpa,
-      highlights: item.highlights,
+      school: item.school.slice(0, 200),
+      degree: clip(item.degree, 300),
+      field_of_study: clip(item.field_of_study, 300),
+      location: clip(item.location, 300),
+      start_date: clip(item.start_date, 300),
+      end_date: clip(item.end_date, 300),
+      start_label: clip(item.start_label, 300),
+      end_label: clip(item.end_label, 300),
+      gpa: clip(item.gpa, 32),
+      highlights: clip(item.highlights, 4000),
       status: item.gpa || item.degree ? (conflict ? 'needs_review' : 'extracted') : 'missing_details',
       match: !match ? 'new' : conflict ? 'conflict' : 'duplicate',
       existingId: match?.id ?? null,
       current: match ? [match.degree, match.school].filter(Boolean).join(', ') : null,
-      source: [item.degree, item.school].filter(Boolean).join(', '),
+      source: clip([item.degree, item.school].filter(Boolean).join(', '), 800),
     } as const;
   });
 
@@ -140,26 +145,26 @@ export function buildReview(
         id: `project-${index}`,
         include: !conflict,
         applyChanges: false,
-        name: separated.name,
-        role: item.role,
-        summary: item.summary,
-        technologies: item.technologies ?? [],
-        url: separated.url ?? item.url,
-        github_url: item.github_url ?? null,
-        features: item.features ?? null,
-        responsibilities: item.responsibilities ?? null,
-        contributions: item.contributions ?? null,
-        challenges: item.challenges ?? null,
-        solutions: item.solutions ?? null,
-        achievements: item.achievements ?? null,
-        outcomes: item.outcomes ?? null,
+        name: (separated.name || item.name).slice(0, 160),
+        role: clip(item.role, 300),
+        summary: clip(item.summary, 4000),
+        technologies: (item.technologies ?? []).map((tech) => tech.slice(0, 40)).filter(Boolean).slice(0, 20),
+        url: clip(separated.url ?? item.url, 300),
+        github_url: clip(item.github_url, 300),
+        features: clip(item.features, 4000),
+        responsibilities: clip(item.responsibilities, 4000),
+        contributions: clip(item.contributions, 4000),
+        challenges: clip(item.challenges, 4000),
+        solutions: clip(item.solutions, 4000),
+        achievements: clip(item.achievements, 4000),
+        outcomes: clip(item.outcomes, 4000),
         confidence: item.confidence ?? 0.6,
         needs_details: needs,
         status: needs ? (item.confidence && item.confidence < 0.6 ? 'needs_review' : 'missing_details') : conflict ? 'needs_review' : 'extracted',
         match: !match ? 'new' : conflict ? 'conflict' : 'duplicate',
         existingId: match?.id ?? null,
         current: match?.summary ?? match?.name ?? null,
-        source: item.source ?? item.name,
+        source: clip(item.source ?? item.name, 800),
       } as const;
     });
 
@@ -167,18 +172,18 @@ export function buildReview(
 
   const review: ResumeReview = {
     personal,
-    experiences: [...reviewExperiences],
-    education: [...reviewEducation],
-    projects: [...reviewProjects],
-    skills: extracted.skills ?? [],
-    certifications: extracted.certifications ?? [],
-    languages: extracted.languages ?? [],
-    awards: extracted.awards ?? [],
+    experiences: reviewExperiences.filter((item) => item.company.trim() && item.title.trim()).slice(0, 20),
+    education: reviewEducation.filter((item) => item.school.trim()).slice(0, 12),
+    projects: reviewProjects.slice(0, 24),
+    skills: (extracted.skills ?? []).map((skill) => skill.slice(0, 48)).filter(Boolean).slice(0, 60),
+    certifications: (extracted.certifications ?? []).map((item) => item.slice(0, 160)).filter(Boolean).slice(0, 20),
+    languages: (extracted.languages ?? []).map((item) => item.slice(0, 80)).filter(Boolean).slice(0, 20),
+    awards: (extracted.awards ?? []).map((item) => item.slice(0, 160)).filter(Boolean).slice(0, 20),
     includeSkills: true,
     projectOutcome: outcome,
     projectMessage: projectMessage(outcome, reviewProjects.length),
-    warnings: extracted.warnings ?? [],
-    sourceLines: extracted.source_lines ?? [],
+    warnings: (extracted.warnings ?? []).map((warning) => warning.slice(0, 300)).slice(0, 20),
+    sourceLines: (extracted.source_lines ?? []).map((line) => line.slice(0, 500)).slice(0, 400),
     kind,
     confirmed: false,
   };
