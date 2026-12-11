@@ -143,6 +143,11 @@ export function ResumeWorkspace({
     setShowMissing(Boolean(active?.confirmed_at));
   }, [active?.id, active?.review, active?.confirmed_at]);
 
+  useEffect(() => {
+    if (mobileTab !== 'preview') return;
+    previewBox.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [mobileTab]);
+
   const extract = useCallback(async (id: string) => {
     setError(null);
     setStage('reading');
@@ -789,7 +794,7 @@ export function ResumeWorkspace({
         </section>
       ) : null}
 
-      <div className="flex gap-2 lg:hidden" role="tablist" aria-label="Resume review">
+      <div className="relative z-10 flex gap-2 lg:hidden" role="tablist" aria-label="Resume review">
         {(['preview', 'details'] as const).map((tab) => (
           <button
             key={tab}
@@ -805,7 +810,7 @@ export function ResumeWorkspace({
       </div>
 
       <div className="grid min-w-0 max-w-full gap-4 lg:grid-cols-[minmax(0,45%)_minmax(0,55%)]">
-        <div className={mobileTab === 'preview' ? 'block' : 'hidden lg:block'}>{preview}</div>
+        <div className={`min-w-0 overflow-hidden ${mobileTab === 'preview' ? 'block' : 'hidden lg:block'}`}>{preview}</div>
         <div className={mobileTab === 'details' ? 'block' : 'hidden lg:block'}>{details}</div>
       </div>
 

@@ -138,7 +138,7 @@ export function OnboardingReview({
         <PageArt scene="review" />
       </div>
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-      <div className="flex gap-2 lg:hidden" role="tablist" aria-label="Resume review">
+      <div className="relative z-10 flex gap-2 lg:hidden" role="tablist" aria-label="Resume review">
         {(['preview', 'details'] as const).map((tab) => (
           <button
             key={tab}
@@ -152,7 +152,7 @@ export function OnboardingReview({
           </button>
         ))}
       </div>
-      <div className={mobile === 'preview' ? 'block' : 'hidden lg:block'}>{preview}</div>
+      <div className={`min-w-0 overflow-hidden ${mobile === 'preview' ? 'block' : 'hidden lg:block'}`}>{preview}</div>
       <div className={mobile === 'details' ? 'min-w-0' : 'hidden min-w-0 lg:block'}>
         <div className="flex items-start gap-3">
           <span className="mt-1 grid h-10 w-10 place-items-center rounded-[12px] bg-[#EEF2FF] text-[#2846F5]">
