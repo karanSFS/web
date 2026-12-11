@@ -32,7 +32,14 @@ export function SignupForm({ google }: { google: boolean }) {
     });
     setLoading(false);
     if (signError) {
-      setError(signError.message);
+      const rateLimited =
+        signError.code === 'over_email_send_rate_limit' ||
+        /email rate limit exceeded/i.test(signError.message);
+      setError(
+        rateLimited
+          ? 'Too many confirmation emails were sent recently. Wait about an hour, then create the account again.'
+          : signError.message,
+      );
       return;
     }
     if (data.session) {
