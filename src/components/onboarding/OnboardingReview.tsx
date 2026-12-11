@@ -1,5 +1,8 @@
 'use client';
 
+import { PageArt } from '@/components/art/PageArt';
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
+import { InlineLoader, Skeleton } from '@/components/feedback/PageLoader';
 import { PdfPreview } from '@/components/resume/PdfPreview';
 import type { Resume } from '@/lib/database.types';
 import type { ResumeReview, ReviewProject } from '@/lib/resume-schema';
@@ -119,13 +122,21 @@ export function OnboardingReview({
         ) : previewUrl ? (
           <PdfPreview url={previewUrl} fileName={resume.file_name} page={page} zoom={zoom} fitWidth={fitWidth} highlight={highlight} onPages={onPages} />
         ) : (
-          <div className="h-full animate-pulse rounded-[12px] bg-[#ECEDEF]" aria-label="Loading preview" />
+          <div className="space-y-3 rounded-[12px] bg-white p-4" aria-label="Loading preview" aria-busy="true">
+            <InlineLoader label="Loading preview" />
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-[360px] w-full rounded-[12px]" />
+          </div>
         )}
       </div>
     </section>
   );
 
   return (
+    <div>
+      <div className="mb-4 h-[112px] overflow-hidden rounded-[16px] sm:h-[132px]">
+        <PageArt scene="review" />
+      </div>
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
       <div className="flex gap-2 lg:hidden" role="tablist" aria-label="Resume review">
         {(['preview', 'details'] as const).map((tab) => (
@@ -397,7 +408,7 @@ export function OnboardingReview({
           </Accordion>
         </div>
 
-        {error ? <p className="mt-3 text-[14px] font-semibold text-[#BE123C]">{error}</p> : null}
+        {error ? <ErrorNotice className="mt-3" title="Could not confirm these details" message={error} /> : null}
         <div className="mt-5 flex justify-end">
           <button
             type="button"
@@ -410,6 +421,7 @@ export function OnboardingReview({
           </button>
         </div>
       </div>
+    </div>
     </div>
   );
 }

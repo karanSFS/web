@@ -48,6 +48,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthShell
+      scene="recover"
       title="Reset password"
       subtitle="Enter your account email and we will send a reset link."
       footer={

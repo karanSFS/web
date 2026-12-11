@@ -83,7 +83,7 @@ export default async function KnowledgeBasePage() {
 
   return (
     <div>
-      <PageHeader title="Knowledge Base" description="Everything Draftly knows about your work, in one searchable place." />
+      <PageHeader title="Knowledge Base" description="Everything Draftly knows about your work, in one searchable place." scene="knowledge" />
       <KnowledgeBase
         entries={entries}
         approvedStories={projectRows.filter((p) => p.approved_for_ai).length}

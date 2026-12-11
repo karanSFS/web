@@ -1,5 +1,7 @@
 'use client';
 
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
+import { InlineLoader, Skeleton } from '@/components/feedback/PageLoader';
 import { MissingAssistant } from '@/components/onboarding/MissingAssistant';
 import { ResumeReanalyze } from '@/components/resume/ResumeReanalyze';
 import { PdfPreview } from '@/components/resume/PdfPreview';
@@ -341,14 +343,17 @@ export function ResumeWorkspace({
   const progress = stage ? (
     <div className="rounded-[14px] border border-[#E7E8EC] bg-white px-4 py-3" aria-live="polite">
       {stage === 'failed' || error ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="m-0 text-[14px] font-semibold text-[#BE123C]">{error ?? 'Resume extraction failed.'}</p>
-          {active ? (
-            <Button size="small" onClick={() => void extract(active.id)}>
-              Retry reading
-            </Button>
-          ) : null}
-        </div>
+        <ErrorNotice
+          title="We could not finish reading this resume"
+          message={error ?? 'The document was uploaded, but the review could not be prepared. Retry reading without uploading again.'}
+          action={
+            active ? (
+              <Button size="small" onClick={() => void extract(active.id)}>
+                Retry reading
+              </Button>
+            ) : null
+          }
+        />
       ) : (
         <ol className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0">
           {STAGES.map((item, index) => {
@@ -385,7 +390,7 @@ export function ResumeWorkspace({
           <span className="mt-1 text-[15px] text-[#6B7280]">PDF or DOCX up to 10 MB. You review everything before it is saved.</span>
         </label>
         {progress}
-        {error && !stage ? <p className="text-[14px] font-semibold text-[#BE123C]">{error}</p> : null}
+        {error && !stage ? <ErrorNotice title="Resume could not be uploaded" message={error} /> : null}
       </div>
     );
   }
@@ -426,7 +431,11 @@ export function ResumeWorkspace({
         ) : previewUrl ? (
           <PdfPreview url={previewUrl} fileName={active.file_name} page={page} zoom={zoom} fitWidth={fitWidth} highlight={highlight} onPages={onPages} />
         ) : (
-          <div className="h-full animate-pulse rounded-[12px] bg-[#ECEDEF]" aria-label="Loading preview" />
+          <div className="space-y-3 rounded-[12px] bg-white p-4" aria-label="Loading preview" aria-busy="true">
+            <InlineLoader label="Loading preview" />
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-[420px] w-full rounded-[12px]" />
+          </div>
         )}
       </div>
       {sourceNote ? <p className="m-0 border-t border-[#E7E8EC] px-3 py-2 text-[12.5px] text-[#6B7280]">Source: {sourceNote}</p> : null}
@@ -437,7 +446,14 @@ export function ResumeWorkspace({
     <section className="h-[700px] min-w-0 overflow-auto rounded-[16px] border border-[#E7E8EC] bg-white p-3">
       {!review ? (
         <p className="text-[14px] text-[#6B7280]">
-          {active.status === 'failed' ? active.error_message || 'Resume extraction failed.' : 'Extracted information will appear here after the resume is read.'}
+          {active.status === 'failed' ? (
+            <ErrorNotice
+              title="We could not finish reading this resume"
+              message={active.error_message || 'Retry reading to prepare the review again.'}
+            />
+          ) : (
+            'Extracted information will appear here after the resume is read.'
+          )}
         </p>
       ) : (
         <div className="space-y-3">

@@ -1,5 +1,7 @@
 'use client';
 
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
+import { InlineLoader, Skeleton } from '@/components/feedback/PageLoader';
 import { Button, Input } from 'antd';
 import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
@@ -75,9 +77,16 @@ export function AiAssist({
       </button>
       {open ? (
         <div className="mt-2 rounded-[12px] border border-[#E4DFF8] bg-white p-3">
-          {busy ? <p className="m-0 text-[13px] text-[#4B5160]">Preparing a suggestion from your saved information…</p> : null}
+          {busy ? (
+            <div className="space-y-2">
+              <InlineLoader label="Preparing a suggestion" />
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-5/6" />
+              <Skeleton className="h-3 w-2/3" />
+            </div>
+          ) : null}
           {clarification ? <p className="m-0 text-[13.5px] text-[#3F4554]">{clarification}</p> : null}
-          {error ? <p className="m-0 text-[13.5px] font-semibold text-[#BE123C]">{error}</p> : null}
+          {error ? <ErrorNotice title="Suggestion unavailable" message={error} /> : null}
           {suggestion ? (
             <>
               <Input.TextArea

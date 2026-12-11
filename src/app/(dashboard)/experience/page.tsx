@@ -18,6 +18,7 @@ export default async function ExperiencePage() {
       <PageHeader
         title="Work Experience"
         description="Your roles and outcomes, ready to reuse on any application."
+        scene="experience"
       />
       <ExperienceManager initial={data ?? []} userId={user!.id} />
     </div>

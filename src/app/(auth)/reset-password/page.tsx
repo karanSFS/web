@@ -37,7 +37,7 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <AuthShell title="Choose a new password" subtitle="Use at least 8 characters.">
+    <AuthShell scene="reset" title="Choose a new password" subtitle="Use at least 8 characters.">
       {!ready ? <div className="h-28 animate-pulse rounded-[12px] bg-[#ECEDEF]" /> : null}
       {ready && !hasSession ? (
         <div className="space-y-3">

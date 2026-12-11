@@ -8,6 +8,7 @@ export default async function SignupPage() {
   const google = await googleSignInEnabled();
   return (
     <AuthShell
+      scene="signup"
       title="Create an account"
       subtitle="Sign up for a Draftly workspace."
       footer={

@@ -1,7 +1,10 @@
 'use client';
 
 import { Logo } from '@/components/brand/Logo';
-import { FolderArt, ScanArt, SunriseMark, SunsetBanner, SunsetScene } from '@/components/onboarding/OnboardingArt';
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
+import { InlineLoader, Skeleton } from '@/components/feedback/PageLoader';
+import { PageArt } from '@/components/art/PageArt';
+import { FolderArt, ScanArt, SunriseMark } from '@/components/onboarding/OnboardingArt';
 import { OnboardingDetails } from '@/components/onboarding/OnboardingDetails';
 import { OnboardingReview, readReview } from '@/components/onboarding/OnboardingReview';
 import type { Resume } from '@/lib/database.types';
@@ -352,7 +355,7 @@ export function OnboardingFlow({
           >
             {step === 'upload' ? (
               <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-                <SunsetScene className="min-h-[220px] lg:min-h-[520px]" />
+                <PageArt scene="upload" variant="panel" className="h-[220px] lg:h-[520px]" />
                 <div>
                   <div className="flex items-center gap-3">
                     <SunriseMark />
@@ -400,7 +403,7 @@ export function OnboardingFlow({
                     <ShieldCheck size={16} className="text-[#2846F5]" />
                     Only you can access your resume.
                   </p>
-                  {error ? <p className="mt-3 text-[14px] font-semibold text-[#BE123C]">{error}</p> : null}
+                  {error ? <ErrorNotice className="mt-4" title="Resume could not be uploaded" message={error} /> : null}
                   {active?.review ? (
                     <button type="button" className="mt-4 text-[14px] font-semibold text-[#2846F5]" onClick={() => go(active.confirmed_at ? 'missing' : 'review')}>
                       Continue with {active.file_name}
@@ -412,7 +415,7 @@ export function OnboardingFlow({
 
             {step === 'analyze' ? (
               <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-                <SunsetScene className="min-h-[220px] lg:min-h-[520px]" />
+                <PageArt scene="analyze" variant="panel" className="h-[220px] lg:h-[520px]" />
                 <div>
                   <div className="flex items-center gap-3">
                     <span className="grid h-10 w-10 place-items-center rounded-[12px] bg-[#EEF2FF] text-[#2846F5]" aria-hidden="true">
@@ -427,6 +430,16 @@ export function OnboardingFlow({
                     </div>
                   </div>
                   <ScanArt />
+                  {stage !== 'failed' && !error ? (
+                    <div className="mx-auto mt-2 max-w-[360px] rounded-[16px] border border-[#E7E8EC] bg-white px-4 py-3">
+                      <InlineLoader label="Reading your resume" />
+                      <div className="mt-3 space-y-2">
+                        <Skeleton className="h-3 w-full" />
+                        <Skeleton className="h-3 w-5/6" />
+                        <Skeleton className="h-3 w-2/3" />
+                      </div>
+                    </div>
+                  ) : null}
                   <ol className="mx-auto mt-4 max-w-[320px] list-none space-y-3 p-0" aria-live="polite">
                     {CHECKS.map((item) => {
                       const state = stage === 'failed' ? 'todo' : checkState(stage, item.key);
@@ -449,25 +462,29 @@ export function OnboardingFlow({
                     })}
                   </ol>
                   {error || stage === 'failed' ? (
-                    <div className="mt-5 flex flex-wrap items-center gap-3">
-                      <p className="m-0 text-[14px] font-semibold text-[#BE123C]">{error ?? 'Resume extraction failed.'}</p>
-                      {active ? (
-                        <button
-                          type="button"
-                          className="h-10 rounded-[10px] bg-[#2846F5] px-4 text-[14px] font-semibold text-white"
-                          onClick={() => {
-                            started.current = null;
-                            void extract(active.id);
-                          }}
-                        >
-                          Retry reading
-                        </button>
-                      ) : (
-                        <button type="button" className="h-10 rounded-[10px] border border-[#E2E4E9] px-4 text-[14px] font-semibold" onClick={() => go('upload')}>
-                          Choose another file
-                        </button>
-                      )}
-                    </div>
+                    <ErrorNotice
+                      className="mt-5"
+                      title="We could not finish reading this resume"
+                      message={error ?? 'The document was uploaded, but the review could not be prepared. Retry reading without uploading again.'}
+                      action={
+                        active ? (
+                          <button
+                            type="button"
+                            className="h-10 rounded-[10px] bg-[#2846F5] px-4 text-[14px] font-semibold text-white hover:bg-[#1F3AE0] active:bg-[#1A31C4] active:text-white"
+                            onClick={() => {
+                              started.current = null;
+                              void extract(active.id);
+                            }}
+                          >
+                            Retry reading
+                          </button>
+                        ) : (
+                          <button type="button" className="h-10 rounded-[10px] border border-[#E2E4E9] bg-white px-4 text-[14px] font-semibold text-[#0F1222] active:bg-[#EEF2FF] active:text-[#0F1222]" onClick={() => go('upload')}>
+                            Choose another file
+                          </button>
+                        )
+                      }
+                    />
                   ) : null}
                 </div>
               </div>
@@ -497,7 +514,7 @@ export function OnboardingFlow({
 
             {step === 'finish' ? (
               <div className="relative text-center">
-                <SunsetBanner className="h-[160px] sm:h-[210px]" />
+                <PageArt scene="finish" className="h-[160px] sm:h-[210px]" />
                 <div className="relative mx-auto mt-6 h-16 w-40">
                   {!reduce
                     ? ['#60A5FA', '#F472B6', '#FBBF24', '#34D399', '#A78BFA', '#FB7185'].flatMap((color, colorIndex) =>

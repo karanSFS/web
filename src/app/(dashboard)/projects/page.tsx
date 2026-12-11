@@ -15,7 +15,7 @@ export default async function ProjectsPage() {
 
   return (
     <div>
-      <PageHeader title="Projects" description="Your project stories, the source material for tailored answers." />
+      <PageHeader title="Projects" description="Your project stories, the source material for tailored answers." scene="projects" />
       <ProjectManager initial={data ?? []} userId={user!.id} />
     </div>
   );

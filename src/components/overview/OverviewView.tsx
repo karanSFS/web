@@ -2,7 +2,8 @@
 
 import { AnswerFormDrawer, type AnswerFormValues } from '@/components/overview/AnswerFormDrawer';
 import { ANSWER_CATEGORIES } from '@/components/overview/answer-categories';
-import { GreetingIcon, LandscapeBanner } from '@/components/overview/Illustrations';
+import { PageArt } from '@/components/art/PageArt';
+import { GreetingIcon } from '@/components/overview/Illustrations';
 import { AI_UNAVAILABLE, requestDraft, type AiAvailability, type DraftSource } from '@/lib/ai/client';
 import type { SavedAnswer } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/client';
@@ -268,6 +269,9 @@ export function OverviewView({
           {greeting}, {firstName}
         </h1>
       </div>
+      <div className="mb-5 mt-4 h-[112px] overflow-hidden rounded-[16px] sm:h-[132px]">
+        <PageArt scene="overview" />
+      </div>
       <p className="mb-5 mt-3 text-[20px] font-bold tracking-[-0.01em] text-[#7A7F8C]">Answer library</p>
 
       {progress ? (
@@ -443,7 +447,7 @@ export function OverviewView({
           className="flex flex-col rounded-[18px] border border-[#E7E8EC] bg-white p-3 shadow-[0_1px_2px_rgba(15,18,34,0.04)]"
         >
           <div className="h-[120px] overflow-hidden rounded-[14px] sm:h-[132px]">
-            <LandscapeBanner />
+            <PageArt scene="answers" />
           </div>
 
           {selected ? (

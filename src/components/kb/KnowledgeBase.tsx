@@ -1,6 +1,8 @@
 'use client';
 
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
+import { InlineLoader } from '@/components/feedback/PageLoader';
 import { Chip, FilterPills, IconTile, Panel, type Tone } from '@/components/ui/primitives';
 import type { IndexStatus } from '@/lib/ai/knowledge';
 import type { KnowledgeSource } from '@/lib/database.types';
@@ -13,7 +15,6 @@ import {
   FileText,
   FolderKanban,
   GraduationCap,
-  LoaderCircle,
   MessageSquareText,
   RefreshCw,
   Search,
@@ -313,11 +314,13 @@ export function KnowledgeBase({
                 <Sparkles size={16} className="text-[#5B3FD9]" /> Closest by meaning
               </p>
               {semanticState === 'loading' ? (
-                <LoaderCircle size={16} className="animate-spin text-[#9AA0AC]" aria-label="Searching" />
+                <InlineLoader label="Searching" />
               ) : null}
             </div>
             {semanticState === 'error' ? (
-              <p className="mb-0 mt-3 text-[14px] text-[#B42318]">Semantic search is unavailable right now. Keyword results are below.</p>
+              <div className="mt-3">
+                <ErrorNotice title="Semantic search is unavailable" message="Keyword results are shown below. You can try the meaning search again in a moment." />
+              </div>
             ) : semantic && semantic.length === 0 && semanticState === 'idle' ? (
               <p className="mb-0 mt-3 text-[14px] text-[#6B7280]">Nothing close in meaning. Try describing it differently.</p>
             ) : (

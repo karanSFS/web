@@ -1,7 +1,7 @@
 'use client';
 
 import { AiAssist } from '@/components/ai/AiAssist';
-import { LandscapeBanner } from '@/components/overview/Illustrations';
+import { PageArt } from '@/components/art/PageArt';
 import { SkillTags } from '@/components/profile/SkillTags';
 import { ResumeReanalyze } from '@/components/resume/ResumeReanalyze';
 import { Panel, PanelHeading, initialsOf } from '@/components/ui/primitives';
@@ -233,7 +233,7 @@ export function ProfileForm({
     >
       <Panel className="p-3">
         <div className="h-[96px] overflow-hidden rounded-[14px] sm:h-[112px]">
-          <LandscapeBanner />
+          <PageArt scene="profile" />
         </div>
         <div className="flex flex-col gap-4 px-3 pb-3 sm:flex-row sm:items-end sm:px-4">
           <div className="relative -mt-12 w-fit">

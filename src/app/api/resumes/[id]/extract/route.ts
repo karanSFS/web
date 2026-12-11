@@ -130,6 +130,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ resume: data, review });
   } catch (error) {
     if (error instanceof ResumeReadError) return fail(error.message);
-    return fail('Resume extraction failed. Try reading the document again.');
+    console.error('resume extraction failed', error instanceof Error ? error.message : 'unknown error');
+    return fail('We could not finish reading this resume. Retry reading, or upload the file again.');
   }
 }

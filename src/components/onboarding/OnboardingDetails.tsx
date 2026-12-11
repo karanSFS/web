@@ -1,6 +1,8 @@
 'use client';
 
-import { SunsetScene, SunriseMark } from '@/components/onboarding/OnboardingArt';
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
+import { PageArt } from '@/components/art/PageArt';
+import { SunriseMark } from '@/components/onboarding/OnboardingArt';
 import type { EducationEntry, Profile, Project, WorkExperience } from '@/lib/database.types';
 import { AiAssist } from '@/components/ai/AiAssist';
 import { onboardingQuestions, type MissingQuestion } from '@/lib/missing-questions';
@@ -146,7 +148,7 @@ export function OnboardingDetails({
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-      <SunsetScene className="min-h-[220px] lg:sticky lg:top-6 lg:min-h-[560px]" />
+      <PageArt scene="details" variant="panel" className="h-[220px] lg:sticky lg:top-6 lg:h-[560px]" />
       <div className="flex min-w-0 flex-col">
         <div className="flex items-center gap-3">
           <SunriseMark />
@@ -344,7 +346,7 @@ export function OnboardingDetails({
           ))}
         </div>
 
-        {note ? <p className="mt-3 text-[13px] text-[#BE123C]">{note}</p> : null}
+        {note ? <ErrorNotice className="mt-3" title="Check this detail" message={note} /> : null}
 
         <div className="mt-8 flex items-center justify-between gap-3">
           <button type="button" onClick={onBack} className="h-11 rounded-[12px] border border-[#E2E4E9] bg-white px-5 text-[15px] font-semibold text-[#0F1222]">

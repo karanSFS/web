@@ -1,5 +1,6 @@
 'use client';
 
+import { PageArt, type PageScene } from '@/components/art/PageArt';
 import { Logo } from '@/components/brand/Logo';
 import { ConfigProvider, type ThemeConfig } from 'antd';
 import { motion } from 'framer-motion';
@@ -39,11 +40,13 @@ export function AuthShell({
   title,
   subtitle,
   footer,
+  scene = 'login',
 }: {
   children: ReactNode;
   title: string;
   subtitle: string;
   footer?: ReactNode;
+  scene?: PageScene;
 }) {
   return (
     <div className="min-h-svh bg-[#F8F8F6] p-3 sm:p-4 lg:p-5">
@@ -73,10 +76,9 @@ export function AuthShell({
           </motion.main>
         </section>
 
-        <aside
-          aria-hidden="true"
-          className="hidden rounded-[28px] bg-[#F8906F] bg-[url('/auth/sunset.jpg')] bg-cover bg-center lg:block"
-        />
+        <aside aria-hidden="true" className="hidden overflow-hidden rounded-[28px] lg:block">
+          <PageArt scene={scene} variant="panel" className="h-full min-h-[640px] rounded-[28px]" />
+        </aside>
       </div>
     </div>
   );

@@ -20,7 +20,7 @@ export default async function ResumePage() {
 
   return (
     <div>
-      <PageHeader title="Resume" description="Upload a PDF or DOCX, review what Draftly finds, and confirm it before it is saved." />
+      <PageHeader title="Resume" description="Upload a PDF or DOCX, review what Draftly finds, and confirm it before it is saved." scene="resume" />
       <ResumeWorkspace
         userId={userId}
         initial={resumes ?? []}

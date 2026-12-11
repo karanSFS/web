@@ -15,7 +15,7 @@ export default async function EducationPage() {
 
   return (
     <div>
-      <PageHeader title="Education" description="Schools, degrees, scores, and dates for application forms." />
+      <PageHeader title="Education" description="Schools, degrees, scores, and dates for application forms." scene="education" />
       <EducationManager initial={data ?? []} userId={user!.id} />
     </div>
   );

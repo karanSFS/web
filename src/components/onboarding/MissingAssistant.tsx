@@ -1,6 +1,7 @@
 'use client';
 
 import { AiAssist } from '@/components/ai/AiAssist';
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
 import { missingQuestions, type MissingQuestion } from '@/lib/missing-questions';
 import type { EducationEntry, Profile, Project, WorkExperience } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/client';
@@ -200,7 +201,7 @@ export function MissingAssistant({ userId, onDone, onLater }: Props) {
         />
       )}
 
-      {note ? <p className="mb-0 mt-2 text-[13px] text-[#BE123C]">{note}</p> : null}
+      {note ? <ErrorNotice className="mt-2" title="Check this detail" message={note} /> : null}
 
       <div className="mt-4 flex flex-wrap gap-2">
         <Button disabled={index === 0 || busy} onClick={() => setIndex((prev) => Math.max(0, prev - 1))}>

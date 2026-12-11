@@ -100,6 +100,7 @@ export default function VerifyEmailPage() {
 
   return (
     <AuthShell
+      scene="verify"
       title="Check your email"
       subtitle={email ? `We sent a confirmation link to ${maskEmail(email)}.` : 'Confirm your email to continue to onboarding.'}
       footer={

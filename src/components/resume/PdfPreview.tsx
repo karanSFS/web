@@ -1,5 +1,6 @@
 'use client';
 
+import { InlineLoader, Skeleton } from '@/components/feedback/PageLoader';
 import { useEffect, useRef, useState } from 'react';
 
 type PdfPreviewProps = {
@@ -17,6 +18,7 @@ export function PdfPreview({ url, fileName, page, zoom, fitWidth, highlight, onP
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rendering, setRendering] = useState(true);
   const [boxes, setBoxes] = useState<Array<{ left: number; top: number; width: number; height: number }>>([]);
   const [boxWidth, setBoxWidth] = useState(0);
 
@@ -34,6 +36,7 @@ export function PdfPreview({ url, fileName, page, zoom, fitWidth, highlight, onP
     let cancelled = false;
     async function render() {
       setError(null);
+      setRendering(true);
       setBoxes([]);
       try {
         const pdfjs = await import('pdfjs-dist');
@@ -58,6 +61,7 @@ export function PdfPreview({ url, fileName, page, zoom, fitWidth, highlight, onP
         canvas.style.height = `${Math.round(viewport.height)}px`;
         canvas.style.maxWidth = '100%';
         await pdfPage.render({ canvasContext: context, viewport, canvas }).promise;
+        if (!cancelled) setRendering(false);
         if (cancelled || !highlight?.trim()) return;
         const content = await pdfPage.getTextContent();
         const needle = highlight.trim().toLowerCase().slice(0, 48);
@@ -76,7 +80,10 @@ export function PdfPreview({ url, fileName, page, zoom, fitWidth, highlight, onP
         }
         if (!cancelled) setBoxes(next);
       } catch {
-        if (!cancelled) setError('The document preview could not be rendered.');
+        if (!cancelled) {
+          setRendering(false);
+          setError('The document preview could not be rendered.');
+        }
       }
     }
     void render();
@@ -93,7 +100,14 @@ export function PdfPreview({ url, fileName, page, zoom, fitWidth, highlight, onP
 
   return (
     <div ref={wrapRef} className="relative min-h-full">
-      <canvas ref={canvasRef} aria-label={`Preview of ${fileName}`} className="mx-auto block max-w-full bg-white shadow-sm" />
+      {rendering ? (
+        <div className="mb-3 space-y-2 rounded-[12px] bg-white p-4" aria-busy="true" aria-label="Rendering preview">
+          <InlineLoader label="Rendering preview" />
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      ) : null}
+      <canvas ref={canvasRef} aria-label={`Preview of ${fileName}`} className={`mx-auto block max-w-full bg-white shadow-sm ${rendering ? 'invisible h-0' : ''}`} />
       {boxes.map((box, index) => (
         <span
           key={`${box.left}-${box.top}-${index}`}

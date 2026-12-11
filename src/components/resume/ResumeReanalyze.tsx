@@ -1,5 +1,7 @@
 'use client';
 
+import { ErrorNotice } from '@/components/feedback/ErrorNotice';
+import { InlineLoader, Skeleton } from '@/components/feedback/PageLoader';
 import type { CorrectionItem } from '@/lib/resume-corrections';
 import type { ResumeReview } from '@/lib/resume-schema';
 import { App, Button, Checkbox } from 'antd';
@@ -72,7 +74,14 @@ export function ResumeReanalyze({ resumeId }: { resumeId: string }) {
           Re-analyze Resume
         </Button>
       </div>
-      {error ? <p className="mb-0 mt-3 text-[13.5px] font-semibold text-[#BE123C]">{error}</p> : null}
+      {busy ? (
+        <div className="mt-4 space-y-2" aria-busy="true">
+          <InlineLoader label="Comparing resume details" />
+          <Skeleton className="h-16 w-full rounded-[12px]" />
+          <Skeleton className="h-16 w-full rounded-[12px]" />
+        </div>
+      ) : null}
+      {error ? <ErrorNotice className="mt-3" title="Re-analysis could not finish" message={error} /> : null}
       {review ? (
         <div className="mt-4 space-y-3">
           {items.length === 0 ? <p className="m-0 text-[14px] text-[#4B5160]">No differences were found.</p> : null}

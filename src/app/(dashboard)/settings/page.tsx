@@ -34,7 +34,7 @@ export default async function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" description="Account, answer defaults, privacy, and the Chrome extension." />
+      <PageHeader title="Settings" description="Account, answer defaults, privacy, and the Chrome extension." scene="settings" />
       <SettingsView
         userId={user!.id}
         aiConfigured={aiConfigured()}
