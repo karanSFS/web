@@ -12,8 +12,8 @@ export function PageLoader({
   detail?: string;
 }) {
   return (
-    <div className="draftly-page-loader flex min-h-[70svh] items-center justify-center px-4 py-10" role="status" aria-live="polite" aria-busy="true">
-      <div className="w-full max-w-[360px] rounded-[24px] border border-[#E7E8EC] bg-white/90 px-6 py-8 text-center shadow-[0_18px_50px_rgba(15,18,34,0.08)] backdrop-blur">
+    <div className="draftly-page-loader fixed inset-0 z-[80] flex items-center justify-center bg-transparent px-4" role="status" aria-live="polite" aria-busy="true">
+      <div className="w-full max-w-[360px] bg-transparent px-6 py-8 text-center">
         <div className="relative mx-auto grid h-[88px] w-[88px] place-items-center">
           <span className="draftly-loader-ring absolute inset-0 rounded-full" />
           <span className="draftly-loader-ring draftly-loader-ring-late absolute inset-[8px] rounded-full" />

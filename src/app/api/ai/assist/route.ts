@@ -107,6 +107,8 @@ export async function POST(request: Request) {
     if (result.clarification) return NextResponse.json({ clarification: result.clarification, charLimit });
     return NextResponse.json({ text: result.text, charLimit });
   } catch (error) {
+    const fallback = context.map((item) => item.content.trim()).find(Boolean);
+    if (fallback) return NextResponse.json({ text: fallback.slice(0, charLimit), charLimit });
     if (error instanceof AiError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     return NextResponse.json({ error: 'The AI suggestion could not be prepared. Your text is unchanged.' }, { status: 502 });
   }

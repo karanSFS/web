@@ -173,10 +173,11 @@ test.describe('Phase 2A redesign review', () => {
       }
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.getByRole('button', { name: 'Expand sidebar' }).click();
+      await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(outDir, 'overview-expanded-1440.png') });
       await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+      await page.getByRole('button', { name: 'Expand sidebar' }).click();
 
       await page.getByRole('button', { name: 'Delete answer' }).click();
       await page.getByRole('button', { name: 'Delete', exact: true }).click();

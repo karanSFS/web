@@ -8,7 +8,7 @@ import { Drawer, Dropdown, Tooltip } from 'antd';
 import { ChevronsLeft, ChevronsRight, LogOut, Menu, Settings, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 type AppShellProps = {
   children: ReactNode;
@@ -24,8 +24,22 @@ const EXPANDED = 240;
 export function AppShell({ children, email, displayName, avatarUrl, extensionLinked = false }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem('draftly-sidebar');
+    if (stored === 'collapsed') setExpanded(false);
+    if (stored === 'expanded') setExpanded(true);
+  }, []);
+
+  function toggleSidebar() {
+    setExpanded((value) => {
+      const next = !value;
+      window.localStorage.setItem('draftly-sidebar', next ? 'expanded' : 'collapsed');
+      return next;
+    });
+  }
   const siderWidth = expanded ? EXPANDED : RAIL;
   const initials = (displayName || email || 'U')
     .split(/[\s@._-]+/)
@@ -138,7 +152,7 @@ export function AppShell({ children, email, displayName, avatarUrl, extensionLin
           {!mobile ? (
             <button
               type="button"
-              onClick={() => setExpanded((value) => !value)}
+              onClick={toggleSidebar}
               aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
               className={[
                 'flex h-9 items-center rounded-[12px] text-white/70 transition hover:bg-white/[0.12] hover:text-white focus-visible:outline-white',
