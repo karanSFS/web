@@ -8,7 +8,7 @@ function item(str: string, x: number, y: number, width = str.length * 6): Positi
   return { str, x, y, width, height: 10 };
 }
 
-const columns: PositionedText[] = [];
+const columns: PositionedText[] = []; 
 const left = ['Alex Morgan', 'Contact', 'Skills', 'React', 'TypeScript', 'Node.js', 'PostgreSQL'];
 const right = [
   'SUMMARY',
