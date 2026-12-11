@@ -210,13 +210,16 @@ export function ProjectManager({ initial, userId }: { initial: Project[]; userId
                         {[row.role || 'Contributor', range].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    {row.approved_for_ai ? (
-                      <Chip tone="success">
-                        <Check size={13} strokeWidth={2.6} /> Approved for AI
-                      </Chip>
-                    ) : (
-                      <Chip tone="muted">Draft</Chip>
-                    )}
+                    <div className="flex flex-col items-end gap-1">
+                      {row.needs_details ? <Chip tone="orange">Needs details</Chip> : null}
+                      {row.approved_for_ai ? (
+                        <Chip tone="success">
+                          <Check size={13} strokeWidth={2.6} /> Approved for AI
+                        </Chip>
+                      ) : (
+                        <Chip tone="muted">Draft</Chip>
+                      )}
+                    </div>
                   </div>
 
                   {row.summary ? (

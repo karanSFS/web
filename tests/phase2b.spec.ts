@@ -183,6 +183,9 @@ test.describe('Phase 2B pages', () => {
       await expect(page.getByText('https://linkedin.com/in/alex-morgan-draftly')).toBeVisible();
       await expect(page.locator('iframe[title^="Preview of"]')).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Profile completion' })).toBeVisible();
+      await expect(page.getByText('No projects were found in this resume.').first()).toBeVisible();
+      await page.getByRole('button', { name: 'Confirm and continue' }).click();
+      await expect(page.getByText('Extracted information confirmed')).toBeVisible({ timeout: 20000 });
       const addSkills = page.getByRole('button', { name: /Add \d+ to profile/ });
       if (await addSkills.count()) {
         await addSkills.click();

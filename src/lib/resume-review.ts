@@ -1,0 +1,404 @@
+import type {
+  Database,
+  EducationEntry,
+  Profile,
+  Project,
+  ResumeExtraction,
+  WorkExperience,
+} from '@/lib/database.types';
+import { projectMessage, resumeReviewSchema, type ResumeReview, type ReviewField } from '@/lib/resume-schema';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+type Client = SupabaseClient<Database>;
+
+const norm = (value: string | null | undefined) => (value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const blank = (value: string | null | undefined) => !value || !value.trim();
+
+function field(
+  key: string,
+  label: string,
+  value: string | null | undefined,
+  current: string | null | undefined,
+): ReviewField {
+  const next = value?.trim() || null;
+  const existing = current?.trim() || null;
+  let match: ReviewField['match'] = 'new';
+  if (next && existing && norm(next) === norm(existing)) match = 'duplicate';
+  else if (next && existing && norm(next) !== norm(existing)) match = 'conflict';
+  else if (next && existing) match = 'changed';
+  return {
+    key,
+    label,
+    value: next,
+    include: Boolean(next) && match !== 'conflict',
+    applyChanges: false,
+    status: !next ? 'missing_details' : match === 'conflict' ? 'needs_review' : 'extracted',
+    match,
+    current: existing,
+    source: next,
+  };
+}
+
+export function buildReview(
+  extracted: ResumeExtraction,
+  profile: Profile | null,
+  experiences: WorkExperience[],
+  education: EducationEntry[],
+  projects: Project[],
+  kind: 'pdf' | 'docx' = 'pdf',
+): ResumeReview {
+  const personal: ReviewField[] = [
+    field('full_name', 'Full name', extracted.fullName, profile?.full_name),
+    field('email', 'Email', extracted.email, profile?.email),
+    field('phone', 'Phone', extracted.phone, profile?.phone),
+    field('location', 'Location', extracted.location, profile?.location),
+    field('headline', 'Professional title', extracted.headline ?? extracted.current_title, profile?.headline),
+    field('summary', 'Professional summary', extracted.summary, profile?.summary),
+    field('linkedin_url', 'LinkedIn', extracted.links.linkedin, profile?.linkedin_url),
+    field('github_url', 'GitHub', extracted.links.github, profile?.github_url),
+    field('website_url', 'Website', extracted.links.website, profile?.website_url),
+    field('portfolio_url', 'Portfolio', extracted.portfolio_url, profile?.portfolio_url),
+  ];
+
+  const reviewExperiences = (extracted.experiences ?? []).map((item, index) => {
+    const match = experiences.find((row) => norm(row.company) === norm(item.company) && norm(row.title) === norm(item.title));
+    const changed = Boolean(
+      match &&
+        ((item.description && match.description && norm(item.description) !== norm(match.description)) ||
+          (item.highlights && match.highlights && norm(item.highlights) !== norm(match.highlights))),
+    );
+    const conflict = Boolean(match && changed && match.confirmed);
+    return {
+      id: `exp-${index}`,
+      include: !conflict,
+      applyChanges: false,
+      company: item.company,
+      title: item.title,
+      location: item.location,
+      employment_type: item.employment_type,
+      start_date: item.start_date,
+      end_date: item.end_date,
+      start_label: item.start_label ?? null,
+      end_label: item.end_label ?? null,
+      is_current: item.is_current,
+      description: item.description,
+      highlights: item.highlights,
+      status: !item.start_date && !item.start_label ? 'missing_details' : conflict ? 'needs_review' : 'extracted',
+      match: !match ? 'new' : conflict ? 'conflict' : changed ? 'changed' : 'duplicate',
+      existingId: match?.id ?? null,
+      current: match ? `${match.title} at ${match.company}` : null,
+      source: [item.title, item.company, item.start_label].filter(Boolean).join(' '),
+    } as const;
+  });
+
+  const reviewEducation = (extracted.education ?? []).map((item, index) => {
+    const match = education.find(
+      (row) => norm(row.school) === norm(item.school) && (!item.degree || !row.degree || norm(row.degree) === norm(item.degree)),
+    );
+    const conflict = Boolean(match?.confirmed && item.gpa && match.gpa && norm(item.gpa) !== norm(match.gpa));
+    return {
+      id: `edu-${index}`,
+      include: !conflict,
+      applyChanges: false,
+      school: item.school,
+      degree: item.degree,
+      field_of_study: item.field_of_study,
+      location: item.location,
+      start_date: item.start_date,
+      end_date: item.end_date,
+      start_label: item.start_label ?? null,
+      end_label: item.end_label ?? null,
+      gpa: item.gpa,
+      highlights: item.highlights,
+      status: item.gpa || item.degree ? (conflict ? 'needs_review' : 'extracted') : 'missing_details',
+      match: !match ? 'new' : conflict ? 'conflict' : 'duplicate',
+      existingId: match?.id ?? null,
+      current: match ? [match.degree, match.school].filter(Boolean).join(', ') : null,
+      source: [item.degree, item.school].filter(Boolean).join(', '),
+    } as const;
+  });
+
+  const reviewProjects = (extracted.projects ?? [])
+    .filter((item) => item.name?.trim())
+    .map((item, index) => {
+      const match = projects.find((row) => norm(row.name) === norm(item.name));
+      const conflict = Boolean(match?.confirmed && item.summary && match.summary && norm(item.summary) !== norm(match.summary));
+      const needs = Boolean(item.needs_details || !item.summary || !item.contributions);
+      return {
+        id: `project-${index}`,
+        include: !conflict,
+        applyChanges: false,
+        name: item.name.trim(),
+        role: item.role,
+        summary: item.summary,
+        technologies: item.technologies ?? [],
+        url: item.url,
+        github_url: item.github_url ?? null,
+        features: item.features ?? null,
+        responsibilities: item.responsibilities ?? null,
+        contributions: item.contributions ?? null,
+        challenges: item.challenges ?? null,
+        solutions: item.solutions ?? null,
+        achievements: item.achievements ?? null,
+        outcomes: item.outcomes ?? null,
+        confidence: item.confidence ?? 0.6,
+        needs_details: needs,
+        status: needs ? (item.confidence && item.confidence < 0.6 ? 'needs_review' : 'missing_details') : conflict ? 'needs_review' : 'extracted',
+        match: !match ? 'new' : conflict ? 'conflict' : 'duplicate',
+        existingId: match?.id ?? null,
+        current: match?.summary ?? match?.name ?? null,
+        source: item.source ?? item.name,
+      } as const;
+    });
+
+  const outcome = extracted.project_outcome ?? (reviewProjects.length ? (reviewProjects.some((item) => item.needs_details) ? 'partial' : 'found') : 'none');
+
+  const review: ResumeReview = {
+    personal,
+    experiences: [...reviewExperiences],
+    education: [...reviewEducation],
+    projects: [...reviewProjects],
+    skills: extracted.skills ?? [],
+    certifications: extracted.certifications ?? [],
+    languages: extracted.languages ?? [],
+    awards: extracted.awards ?? [],
+    includeSkills: true,
+    projectOutcome: outcome,
+    projectMessage: projectMessage(outcome, reviewProjects.length),
+    warnings: extracted.warnings ?? [],
+    sourceLines: extracted.source_lines ?? [],
+    kind,
+    confirmed: false,
+  };
+  return resumeReviewSchema.parse(review);
+}
+
+function importKey(kind: string, ...parts: Array<string | null | undefined>) {
+  return `${kind}:${parts.map((part) => norm(part)).join(':')}`.slice(0, 180);
+}
+
+function mergeList(existing: unknown, additions: string[]): string[] {
+  const current = Array.isArray(existing) ? existing.map((item) => String(item)) : [];
+  const seen = new Set(current.map((item) => item.toLowerCase()));
+  for (const item of additions) {
+    if (!seen.has(item.toLowerCase())) {
+      current.push(item);
+      seen.add(item.toLowerCase());
+    }
+  }
+  return current.slice(0, 30);
+}
+
+export async function confirmReview(
+  supabase: Client,
+  userId: string,
+  resumeId: string,
+  review: ResumeReview,
+): Promise<{ projects: number; experiences: number; education: number; profile: string[] }> {
+  const result = { projects: 0, experiences: 0, education: 0, profile: [] as string[] };
+  const { data: profile } = await supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle();
+  if (profile) {
+    const patch: Database['public']['Tables']['profiles']['Update'] = {};
+    for (const item of review.personal) {
+      if (!item.include || !item.value) continue;
+      const key = item.key as keyof typeof patch;
+      const current = profile[item.key as keyof Profile];
+      const empty = current == null || current === '' || (Array.isArray(current) && current.length === 0);
+      if (!empty && item.match === 'conflict' && !item.applyChanges) continue;
+      if (!empty && item.match !== 'new' && !item.applyChanges && norm(String(current)) !== norm(item.value)) continue;
+      if (!empty && !item.applyChanges && item.match === 'duplicate') continue;
+      if (empty || item.applyChanges || item.match === 'new') {
+        (patch as Record<string, string>)[item.key] = item.value;
+        result.profile.push(item.label);
+      }
+      void key;
+    }
+    if (typeof patch.full_name === 'string') {
+      const parts = patch.full_name.trim().split(/\s+/);
+      if (blank(profile.first_name)) patch.first_name = parts[0] ?? null;
+      if (blank(profile.last_name) && parts.length > 1) patch.last_name = parts.slice(1).join(' ');
+    }
+    if (review.includeSkills && review.skills.length) {
+      const have = new Set((profile.skills ?? []).map((skill) => skill.toLowerCase()));
+      const additions = review.skills.filter((skill) => !have.has(skill.toLowerCase()));
+      if (additions.length) patch.skills = [...(profile.skills ?? []), ...additions].slice(0, 60);
+    }
+    if (review.certifications.length) patch.certifications = mergeList(profile.certifications, review.certifications);
+    if (review.languages.length) patch.languages = mergeList(profile.languages, review.languages);
+    if (review.awards.length) patch.awards = mergeList(profile.awards, review.awards);
+    if (Object.keys(patch).length) {
+      const { error } = await supabase.from('profiles').update(patch).eq('user_id', userId);
+      if (error) throw new Error(error.message);
+    }
+  }
+
+  const [{ data: experiences }, { data: education }, { data: projects }] = await Promise.all([
+    supabase.from('work_experiences').select('*').eq('user_id', userId),
+    supabase.from('education_entries').select('*').eq('user_id', userId),
+    supabase.from('projects').select('*').eq('user_id', userId),
+  ]);
+
+  for (const item of review.experiences) {
+    if (!item.include || !item.company.trim() || !item.title.trim()) continue;
+    const key = importKey('experience', item.company, item.title);
+    const match =
+      (experiences ?? []).find((row) => row.import_key === key) ??
+      (experiences ?? []).find((row) => norm(row.company) === norm(item.company) && norm(row.title) === norm(item.title));
+    if (match) {
+      const patch: Database['public']['Tables']['work_experiences']['Update'] = {};
+      const fill = (fieldName: 'location' | 'employment_type' | 'description' | 'highlights', value: string | null | undefined) => {
+        if (blank(match[fieldName]) && value) patch[fieldName] = value;
+        else if (item.applyChanges && value && match[fieldName] !== value) patch[fieldName] = value;
+      };
+      fill('location', item.location);
+      fill('employment_type', item.employment_type);
+      fill('description', item.description);
+      fill('highlights', item.highlights);
+      if (!match.start_date && item.start_date) patch.start_date = item.start_date;
+      if (!match.end_date && item.end_date && !match.is_current) patch.end_date = item.end_date;
+      if (!match.start_label && item.start_label) patch.start_label = item.start_label;
+      if (!match.end_label && item.end_label) patch.end_label = item.end_label;
+      if (Object.keys(patch).length) {
+        const { error } = await supabase.from('work_experiences').update(patch).eq('id', match.id).eq('user_id', userId);
+        if (error) throw new Error(error.message);
+      }
+      continue;
+    }
+    const { error } = await supabase.from('work_experiences').insert({
+      user_id: userId,
+      company: item.company.trim(),
+      title: item.title.trim(),
+      location: item.location || null,
+      employment_type: item.employment_type || null,
+      start_date: item.start_date || null,
+      end_date: item.end_date || null,
+      start_label: item.start_label || null,
+      end_label: item.end_label || null,
+      is_current: item.is_current,
+      description: item.description || null,
+      highlights: item.highlights || null,
+      source: 'resume',
+      confirmed: true,
+      source_resume_id: resumeId,
+      import_key: key,
+    });
+    if (error) throw new Error(error.message);
+    result.experiences += 1;
+  }
+
+  for (const item of review.education) {
+    if (!item.include || !item.school.trim()) continue;
+    const key = importKey('education', item.school, item.degree);
+    const match =
+      (education ?? []).find((row) => row.import_key === key) ??
+      (education ?? []).find(
+        (row) => norm(row.school) === norm(item.school) && (!item.degree || !row.degree || norm(row.degree) === norm(item.degree)),
+      );
+    if (match) {
+      const patch: Database['public']['Tables']['education_entries']['Update'] = {};
+      if (blank(match.degree) && item.degree) patch.degree = item.degree;
+      if (blank(match.field_of_study) && item.field_of_study) patch.field_of_study = item.field_of_study;
+      if (blank(match.gpa) && item.gpa) patch.gpa = item.gpa;
+      if (item.applyChanges && item.gpa) patch.gpa = item.gpa;
+      if (!match.start_date && item.start_date) patch.start_date = item.start_date;
+      if (!match.end_date && item.end_date) patch.end_date = item.end_date;
+      if (!match.start_label && item.start_label) patch.start_label = item.start_label;
+      if (!match.end_label && item.end_label) patch.end_label = item.end_label;
+      if (blank(match.highlights) && item.highlights) patch.highlights = item.highlights;
+      if (Object.keys(patch).length) {
+        const { error } = await supabase.from('education_entries').update(patch).eq('id', match.id).eq('user_id', userId);
+        if (error) throw new Error(error.message);
+      }
+      continue;
+    }
+    const { error } = await supabase.from('education_entries').insert({
+      user_id: userId,
+      school: item.school.trim(),
+      degree: item.degree || null,
+      field_of_study: item.field_of_study || null,
+      location: item.location || null,
+      start_date: item.start_date || null,
+      end_date: item.end_date || null,
+      start_label: item.start_label || null,
+      end_label: item.end_label || null,
+      gpa: item.gpa || null,
+      highlights: item.highlights || null,
+      source: 'resume',
+      confirmed: true,
+      source_resume_id: resumeId,
+      import_key: key,
+    });
+    if (error) throw new Error(error.message);
+    result.education += 1;
+  }
+
+  for (const item of review.projects) {
+    if (!item.include || !item.name.trim()) continue;
+    const key = importKey('project', item.name);
+    const match =
+      (projects ?? []).find((row) => row.import_key === key) ??
+      (projects ?? []).find((row) => norm(row.name) === norm(item.name));
+    const needs = !item.contributions?.trim() || !item.challenges?.trim() || !item.solutions?.trim();
+    if (match) {
+      const patch: Database['public']['Tables']['projects']['Update'] = {};
+      if (blank(match.summary) && item.summary) patch.summary = item.summary;
+      if (blank(match.role) && item.role) patch.role = item.role;
+      if ((!match.technologies || match.technologies.length === 0) && item.technologies.length) patch.technologies = item.technologies;
+      if (blank(match.url) && item.url) patch.url = item.url;
+      if (blank(match.github_url) && item.github_url) patch.github_url = item.github_url;
+      if (blank(match.features) && item.features) patch.features = item.features;
+      if (blank(match.contributions) && item.contributions) patch.contributions = item.contributions;
+      if (blank(match.challenges) && item.challenges) patch.challenges = item.challenges;
+      if (blank(match.solutions) && item.solutions) patch.solutions = item.solutions;
+      if (blank(match.achievements) && item.achievements) patch.achievements = item.achievements;
+      if (blank(match.outcomes) && item.outcomes) patch.outcomes = item.outcomes;
+      if (item.applyChanges && item.summary) patch.summary = item.summary;
+      if (Object.keys(patch).length) {
+        patch.needs_details = needs;
+        const { error } = await supabase.from('projects').update(patch).eq('id', match.id).eq('user_id', userId);
+        if (error) throw new Error(error.message);
+      }
+      continue;
+    }
+    const { error } = await supabase.from('projects').insert({
+      user_id: userId,
+      name: item.name.trim(),
+      role: item.role || null,
+      summary: item.summary || null,
+      technologies: item.technologies ?? [],
+      url: item.url || null,
+      github_url: item.github_url || null,
+      features: item.features || null,
+      contributions: item.contributions || item.responsibilities || null,
+      challenges: item.challenges || null,
+      solutions: item.solutions || null,
+      achievements: item.achievements || null,
+      outcomes: item.outcomes || null,
+      approved_for_ai: false,
+      source: 'resume',
+      confirmed: true,
+      needs_details: needs,
+      source_resume_id: resumeId,
+      import_key: key,
+    });
+    if (error) throw new Error(error.message);
+    result.projects += 1;
+  }
+
+  return result;
+}
+
+export async function loadReviewContext(supabase: Client, userId: string) {
+  const [{ data: profile }, { data: experiences }, { data: education }, { data: projects }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
+    supabase.from('work_experiences').select('*').eq('user_id', userId),
+    supabase.from('education_entries').select('*').eq('user_id', userId),
+    supabase.from('projects').select('*').eq('user_id', userId),
+  ]);
+  return {
+    profile: profile ?? null,
+    experiences: experiences ?? [],
+    education: education ?? [],
+    projects: projects ?? [],
+  };
+}

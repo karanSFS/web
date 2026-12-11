@@ -148,7 +148,9 @@ export function EducationManager({ initial, userId }: { initial: EducationEntry[
           {sorted.map((row) => {
             const score = scoreParts(row.gpa);
             const inProgress = Boolean(row.end_date && row.end_date > today);
-            const range = dateRange(row.start_date, row.end_date);
+            const range = row.start_label || row.end_label
+              ? [row.start_label, row.end_label].filter(Boolean).join(' – ')
+              : dateRange(row.start_date, row.end_date);
             return (
               <li key={row.id} className="draftly-fade-up">
                 <Panel className="flex h-full flex-col p-5 sm:p-6">

@@ -31,6 +31,16 @@ type Filter = 'all' | 'starred';
 
 export type SetupItem = { key: string; label: string; href: string; done: boolean };
 
+export type ProgressSummary = {
+  resumeStatus: string;
+  completion: number;
+  missingEssential: string[];
+  needsDetails: number;
+  knowledgeReady: boolean;
+  knowledgePending: number;
+  actions: Array<{ label: string; href: string }>;
+};
+
 type OverviewViewProps = {
   firstName: string;
   userId: string;
@@ -40,6 +50,7 @@ type OverviewViewProps = {
   initialAnswerId?: string | null;
   ai: AiAvailability;
   charLimit: number;
+  progress?: ProgressSummary;
 };
 
 type Suggestion = { kind: 'shorten' | 'rewrite'; text: string; sources: DraftSource[] };
@@ -59,6 +70,7 @@ export function OverviewView({
   initialAnswerId,
   ai,
   charLimit,
+  progress,
 }: OverviewViewProps) {
   const { message } = App.useApp();
   const [period, setPeriod] = useState<Period | null>(null);
@@ -257,6 +269,48 @@ export function OverviewView({
         </h1>
       </div>
       <p className="mb-5 mt-3 text-[20px] font-bold tracking-[-0.01em] text-[#7A7F8C]">Answer library</p>
+
+      {progress ? (
+        <section aria-label="Profile progress" className="mb-5 rounded-[16px] border border-[#E7E8EC] bg-white px-5 py-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="m-0 text-[15px] font-bold">Profile progress</p>
+              <p className="mb-0 mt-1 text-[13.5px] text-[#6B7280]">{progress.resumeStatus}</p>
+            </div>
+            <p className="m-0 text-[13.5px] font-semibold text-[#2846F5]">{progress.completion}% essential profile readiness</p>
+          </div>
+          <p className="mb-0 mt-2 text-[13.5px] text-[#6B7280]">
+            {progress.missingEssential.length
+              ? `Missing essential information: ${progress.missingEssential.join(', ')}.`
+              : 'Essential profile information is in place. Optional details can be added later.'}
+          </p>
+          <p className="mb-0 mt-1 text-[13.5px] text-[#6B7280]">
+            {progress.needsDetails
+              ? `${progress.needsDetails} project${progress.needsDetails === 1 ? '' : 's'} still need additional details.`
+              : 'No projects are waiting for extra details.'}
+          </p>
+          <p className="mb-0 mt-1 text-[13.5px] text-[#6B7280]">
+            {progress.knowledgeReady
+              ? 'AI knowledge base is ready.'
+              : progress.knowledgePending
+                ? `AI knowledge base has ${progress.knowledgePending} update${progress.knowledgePending === 1 ? '' : 's'} waiting.`
+                : 'AI knowledge base will index confirmed information.'}
+          </p>
+          {progress.actions.length ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {progress.actions.map((action) => (
+                <Link
+                  key={action.label}
+                  href={action.href}
+                  className="inline-flex h-9 items-center rounded-full border border-[#E7E8EC] px-3 text-[13px] font-semibold text-[#0F1222] hover:border-[#2846F5] hover:text-[#2846F5]"
+                >
+                  {action.label}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
         <section

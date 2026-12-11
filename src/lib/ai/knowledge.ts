@@ -57,9 +57,10 @@ export async function loadDocuments(supabase: Client, userId: string): Promise<K
     supabase.from('education_entries').select('*').eq('user_id', userId),
     supabase
       .from('resumes')
-      .select('id, file_name, extracted')
+      .select('id, file_name, extracted, confirmed_at')
       .eq('user_id', userId)
       .eq('status', 'extracted')
+      .not('confirmed_at', 'is', null)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
@@ -91,10 +92,12 @@ export async function loadDocuments(supabase: Client, userId: string): Promise<K
         ['Dates', row.start_date ? dateRange(row.start_date, row.end_date) : null],
         ['Technologies', row.technologies?.join(', ')],
         ['Summary', row.summary],
+        ['Features', row.features],
         ['Contributions', row.contributions],
         ['Challenges', row.challenges],
         ['Solutions', row.solutions],
         ['Achievements', row.achievements],
+        ['Outcomes', row.outcomes],
       ),
     });
   }
@@ -117,7 +120,7 @@ export async function loadDocuments(supabase: Client, userId: string): Promise<K
       aiAllowed: true,
       text: lines(
         `${row.title} at ${row.company}`,
-        ['Dates', row.start_date ? dateRange(row.start_date, row.end_date, row.is_current) : null],
+        ['Dates', row.start_label || row.end_label ? [row.start_label, row.is_current ? 'Present' : row.end_label].filter(Boolean).join(' – ') : row.start_date ? dateRange(row.start_date, row.end_date, row.is_current) : null],
         ['Employment type', row.employment_type],
         ['Location', row.location],
         ['Description', row.description],
@@ -135,7 +138,7 @@ export async function loadDocuments(supabase: Client, userId: string): Promise<K
       aiAllowed: true,
       text: lines(
         degree ? `${degree}, ${row.school}` : row.school,
-        ['Dates', row.start_date ? dateRange(row.start_date, row.end_date) : null],
+        ['Dates', row.start_label || row.end_label ? [row.start_label, row.end_label].filter(Boolean).join(' – ') : row.start_date ? dateRange(row.start_date, row.end_date) : null],
         ['Score', row.gpa],
         ['Location', row.location],
         ['Highlights', row.highlights],
@@ -150,7 +153,11 @@ export async function loadDocuments(supabase: Client, userId: string): Promise<K
       sourceId: resume.data.id,
       title: resume.data.file_name,
       aiAllowed: true,
-      text: sections.map((s) => `${s.heading}\n${s.text}`).join('\n\n'),
+      text: sections
+        .map((s) => `${s.heading}\n${s.text}`)
+        .join('\n\n')
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+        .replace(/\+?\d[\d\s().-]{7,18}\d/g, '[phone]'),
     });
   }
 

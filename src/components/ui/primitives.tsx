@@ -97,7 +97,7 @@ export function Chip({
   };
   return (
     <span
-      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold ${styles[tone]} ${className}`}
+      className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12.5px] font-semibold ${styles[tone]} ${className}`}
     >
       {children}
     </span>

@@ -1,30 +1,27 @@
 'use client';
 
-import { Chip, Panel, PanelHeading } from '@/components/ui/primitives';
+import { MissingAssistant } from '@/components/onboarding/MissingAssistant';
+import { PdfPreview } from '@/components/resume/PdfPreview';
+import { Chip } from '@/components/ui/primitives';
 import type { Resume } from '@/lib/database.types';
-import { describeFill, type FillResult } from '@/lib/resume-fill';
-import { structureResume } from '@/lib/resume-parser';
+import { resumeReviewSchema, type ResumeReview, type ReviewField } from '@/lib/resume-schema';
 import { createClient } from '@/lib/supabase/client';
-import { Alert, App, Button, Popconfirm, Tooltip } from 'antd';
-import { AnimatePresence, motion } from 'framer-motion';
+import { App, Button, Input, Popconfirm } from 'antd';
+import { GeistSans } from 'geist/font/sans';
 import {
-  Check,
-  CircleAlert,
-  FileText,
-  Github,
-  Globe,
-  Linkedin,
-  LoaderCircle,
-  Mail,
-  Phone,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Maximize2,
+  Minus,
+  Plus,
   RefreshCw,
   Trash2,
   Upload,
   UploadCloud,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 
 type ProfileSnapshot = {
   phone: string | null;
@@ -38,60 +35,87 @@ type ProfileSnapshot = {
   summary: string | null;
 };
 
-type Gap = { id: string; label: string; suggestion: string | null; href: string };
-
-type Step = 'idle' | 'uploading' | 'saving' | 'extracting' | 'done' | 'error';
-
 const MAX_BYTES = 10 * 1024 * 1024;
-
-const STEPS: Array<{ key: Exclude<Step, 'idle' | 'done' | 'error'>; label: string }> = [
-  { key: 'uploading', label: 'Uploading file' },
-  { key: 'saving', label: 'Saving record' },
-  { key: 'extracting', label: 'Reading text' },
-];
+const STAGES = [
+  { key: 'uploading', label: 'Uploading resume' },
+  { key: 'reading', label: 'Reading document' },
+  { key: 'extracting', label: 'Extracting professional information' },
+  { key: 'projects', label: 'Identifying projects and skills' },
+  { key: 'review', label: 'Preparing information for review' },
+] as const;
 
 function formatSize(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+function statusLabel(status: string) {
+  if (status === 'confirmed') return 'Confirmed';
+  if (status === 'needs_review') return 'Needs review';
+  if (status === 'missing_details') return 'Missing details';
+  return 'Extracted';
 }
 
-function same(a: string | null | undefined, b: string | null | undefined) {
-  const n = (v: string | null | undefined) => (v || '').trim().toLowerCase().replace(/\/$/, '');
-  return n(a) === n(b);
+function statusTone(status: string): 'success' | 'orange' | 'blue' | 'muted' {
+  if (status === 'confirmed') return 'success';
+  if (status === 'needs_review') return 'orange';
+  if (status === 'missing_details') return 'blue';
+  return 'muted';
+}
+
+function readReview(resume: Resume | null): ResumeReview | null {
+  if (!resume?.review) return null;
+  const parsed = resumeReviewSchema.safeParse(resume.review);
+  return parsed.success ? parsed.data : null;
 }
 
 export function ResumeWorkspace({
   userId,
   initial,
-  profile: initialProfile,
+  profile: _profile,
+  onboarding = false,
+  onConfirmed,
 }: {
   userId: string;
   initial: Resume[];
   profile: ProfileSnapshot;
+  onboarding?: boolean;
+  onConfirmed?: () => void;
 }) {
+  void _profile;
   const router = useRouter();
   const { message } = App.useApp();
   const [resumes, setResumes] = useState<Resume[]>(initial);
   const [activeId, setActiveId] = useState<string | null>(initial[0]?.id ?? null);
-  const [profile, setProfile] = useState<ProfileSnapshot>(initialProfile);
-  const [step, setStep] = useState<Step>('idle');
-  const [stepError, setStepError] = useState<string | null>(null);
+  const [review, setReview] = useState<ResumeReview | null>(readReview(initial[0] ?? null));
+  const [stage, setStage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [applying, setApplying] = useState<string | null>(null);
-  const [fillNote, setFillNote] = useState<string | null>(null);
-  const [gaps, setGaps] = useState<Gap[]>([]);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const [fitWidth, setFitWidth] = useState(true);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [sourceNote, setSourceNote] = useState<string | null>(null);
+  const [mobileTab, setMobileTab] = useState<'preview' | 'details'>('details');
+  const [saving, setSaving] = useState(false);
+  const [showMissing, setShowMissing] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const previewBox = useRef<HTMLDivElement>(null);
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const prepared = useRef<string | null>(null);
 
-  const active = resumes.find((r) => r.id === activeId) ?? null;
-  const busy = step === 'uploading' || step === 'saving' || step === 'extracting';
+  const active = resumes.find((item) => item.id === activeId) ?? null;
+  const busy = Boolean(stage && stage !== 'ready' && stage !== 'failed');
+
+  const onPages = useCallback((count: number) => setPages(count), []);
 
   useEffect(() => {
     let cancelled = false;
     setPreviewUrl(null);
+    setPage(1);
     if (!active) return;
     const supabase = createClient();
     void supabase.storage
@@ -100,176 +124,114 @@ export function ResumeWorkspace({
       .then(({ data }) => {
         if (!cancelled) setPreviewUrl(data?.signedUrl ?? null);
       });
+    void supabase.storage
+      .from('resumes')
+      .createSignedUrl(active.file_path, 900, { download: active.file_name })
+      .then(({ data }) => {
+        if (!cancelled) setDownloadUrl(data?.signedUrl ?? null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [active?.id, active?.file_path]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const refreshProfile = useCallback(async () => {
-    const supabase = createClient();
-    const { data } = await supabase
-      .from('profiles')
-      .select('phone, linkedin_url, github_url, website_url, skills, full_name, headline, location, summary')
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (!data) return null;
-    const next: ProfileSnapshot = {
-      phone: data.phone,
-      linkedin_url: data.linkedin_url,
-      github_url: data.github_url,
-      website_url: data.website_url,
-      skills: data.skills ?? [],
-      full_name: data.full_name,
-      headline: data.headline,
-      location: data.location,
-      summary: data.summary,
-    };
-    setProfile(next);
-    return next;
-  }, [userId]);
-
-  const loadGaps = useCallback(
-    async (resume: Resume | null, snapshot?: ProfileSnapshot | null) => {
-      if (!resume?.extracted) {
-        setGaps([]);
-        return;
-      }
-      const supabase = createClient();
-      const current = snapshot ?? profile;
-      const parsed = structureResume(resume.extracted);
-      const [{ count: experienceCount }, { count: educationCount }, { count: projectCount }] = await Promise.all([
-        supabase.from('work_experiences').select('id', { count: 'exact', head: true }).eq('user_id', userId),
-        supabase.from('education_entries').select('id', { count: 'exact', head: true }).eq('user_id', userId),
-        supabase.from('projects').select('id', { count: 'exact', head: true }).eq('user_id', userId),
-      ]);
-      const next: Gap[] = [];
-      const missing = (id: string, label: string, empty: boolean, suggestion: string | null, href: string) => {
-        if (empty) next.push({ id, label, suggestion, href });
-      };
-      missing('full_name', 'Full name', !current.full_name?.trim(), parsed.fullName, '/profile');
-      missing('headline', 'Headline', !current.headline?.trim(), parsed.headline, '/profile');
-      missing('location', 'Location', !current.location?.trim(), parsed.location, '/profile');
-      missing('phone', 'Phone', !current.phone?.trim(), resume.extracted.phone, '/profile');
-      missing('linkedin', 'LinkedIn', !current.linkedin_url?.trim(), resume.extracted.links.linkedin, '/profile');
-      missing('website', 'Website', !current.website_url?.trim(), resume.extracted.links.website, '/profile');
-      missing('summary', 'About you', !current.summary?.trim(), parsed.summary, '/profile');
-      missing(
-        'skills',
-        'Skills',
-        current.skills.length < 3,
-        resume.extracted.skills.length ? resume.extracted.skills.slice(0, 8).join(', ') : null,
-        '/profile',
-      );
-      missing(
-        'experience',
-        'Work experience',
-        (experienceCount ?? 0) === 0,
-        parsed.experiences.length ? parsed.experiences.map((item) => `${item.title} at ${item.company}`).join('; ') : null,
-        '/experience',
-      );
-      missing(
-        'education',
-        'Education',
-        (educationCount ?? 0) === 0,
-        parsed.education.length ? parsed.education.map((item) => [item.degree, item.school].filter(Boolean).join(', ')).join('; ') : null,
-        '/education',
-      );
-      missing(
-        'projects',
-        'Projects',
-        (projectCount ?? 0) === 0,
-        parsed.projects.length ? parsed.projects.map((item) => item.name).join(', ') : null,
-        '/projects',
-      );
-      setGaps(next);
-    },
-    [profile, userId],
-  );
-
-  const fillEmpty = useCallback(
-    async (id: string) => {
-      setApplying('fill');
-      try {
-        const response = await fetch(`/api/resumes/${id}/fill`, { method: 'POST' });
-        const body = (await response.json()) as { filled?: FillResult; error?: string };
-        if (!response.ok || !body.filled) {
-          message.error(body.error ?? 'Could not fill empty fields.');
-          return;
-        }
-        setFillNote(describeFill(body.filled));
-        const next = await refreshProfile();
-        const resume = resumes.find((item) => item.id === id) ?? null;
-        await loadGaps(resume, next);
-        router.refresh();
-      } finally {
-        setApplying(null);
-      }
-    },
-    [loadGaps, message, refreshProfile, resumes, router],
-  );
-
-  const extract = useCallback(async (id: string) => {
-    setStep('extracting');
-    setFillNote(null);
-    setResumes((prev) => prev.map((r) => (r.id === id ? { ...r, status: 'processing' } : r)));
-    try {
-      const response = await fetch(`/api/resumes/${id}/extract`, { method: 'POST' });
-      const body = (await response.json()) as { resume?: Resume; filled?: FillResult | null; error?: string };
-      if (body.resume) setResumes((prev) => prev.map((r) => (r.id === id ? body.resume! : r)));
-      if (!response.ok) {
-        setStep('error');
-        setStepError(body.error ?? 'Extraction failed.');
-        return;
-      }
-      if (body.filled) setFillNote(describeFill(body.filled));
-      const next = await refreshProfile();
-      await loadGaps(body.resume ?? null, next);
-      setStep('done');
-    } catch {
-      setStep('error');
-      setStepError('Network error while reading the PDF. Try again.');
-      setResumes((prev) => prev.map((r) => (r.id === id ? { ...r, status: 'failed' } : r)));
-    }
-  }, [loadGaps, refreshProfile]);
+  }, [active?.id, active?.file_path, active?.file_name]);
 
   useEffect(() => {
-    if (active?.status === 'extracted') void refreshProfile().then((next) => loadGaps(active, next));
-    else setGaps([]);
-    // Reload suggestions when the selected resume changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id, active?.status]);
+    setReview(readReview(active));
+    setShowMissing(Boolean(active?.confirmed_at));
+  }, [active?.id, active?.review, active?.confirmed_at]);
+
+  const extract = useCallback(async (id: string) => {
+    setError(null);
+    setStage('reading');
+    setResumes((prev) => prev.map((item) => (item.id === id ? { ...item, status: 'processing' } : item)));
+    if (poll.current) clearInterval(poll.current);
+    poll.current = setInterval(() => {
+      void fetch(`/api/resumes/${id}`)
+        .then((response) => response.json())
+        .then((body: { resume?: { processing_stage?: string | null } }) => {
+          if (body.resume?.processing_stage && body.resume.processing_stage !== 'failed') {
+            setStage(body.resume.processing_stage);
+          }
+        })
+        .catch(() => undefined);
+    }, 700);
+    try {
+      const response = await fetch(`/api/resumes/${id}/extract`, { method: 'POST' });
+      const body = (await response.json()) as { resume?: Resume; review?: ResumeReview; error?: string };
+      if (body.resume) setResumes((prev) => prev.map((item) => (item.id === id ? body.resume! : item)));
+      if (!response.ok) {
+        setStage('failed');
+        setError(body.error ?? 'Resume extraction failed.');
+        return;
+      }
+      if (body.review) setReview(body.review);
+      setStage('ready');
+      await fetch('/api/onboarding', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'in_progress', step: 'review' }),
+      }).catch(() => undefined);
+    } catch {
+      setStage('failed');
+      setError('The connection was interrupted while reading the resume. Retry without uploading again.');
+      setResumes((prev) => prev.map((item) => (item.id === id ? { ...item, status: 'failed' } : item)));
+    } finally {
+      if (poll.current) clearInterval(poll.current);
+      poll.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!active || active.review || active.status !== 'extracted' || prepared.current === active.id) return;
+    prepared.current = active.id;
+    void extract(active.id);
+  }, [active, extract]);
+
+  useEffect(() => () => {
+    if (poll.current) clearInterval(poll.current);
+  }, []);
 
   async function upload(file: File) {
-    setStepError(null);
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setStep('error');
-      setStepError('Upload a PDF file.');
+    setError(null);
+    const name = file.name.toLowerCase();
+    const pdf = file.type === 'application/pdf' || name.endsWith('.pdf');
+    const docx = name.endsWith('.docx') || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (!pdf && !docx) {
+      setError('Upload a PDF or DOCX resume.');
       return;
     }
     if (file.size > MAX_BYTES) {
-      setStep('error');
-      setStepError('Choose a PDF under 10 MB.');
+      setError('Choose a file under 10 MB.');
       return;
     }
     const supabase = createClient();
-    const path = `${userId}/${crypto.randomUUID()}.pdf`;
-    setStep('uploading');
-    const stored = await supabase.storage.from('resumes').upload(path, file, { contentType: 'application/pdf' });
+    const ext = docx ? 'docx' : 'pdf';
+    const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+    setStage('uploading');
+    const contentType = docx
+      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      : 'application/pdf';
+    const stored = await supabase.storage.from('resumes').upload(path, file, { contentType });
     if (stored.error) {
-      setStep('error');
-      setStepError(stored.error.message);
+      setStage('failed');
+      setError(stored.error.message || 'The resume could not be uploaded.');
       return;
     }
-    setStep('saving');
-    const { data, error } = await supabase
+    const { data, error: insertError } = await supabase
       .from('resumes')
-      .insert({ user_id: userId, file_path: path, file_name: file.name.slice(0, 255), size_bytes: file.size })
+      .insert({
+        user_id: userId,
+        file_path: path,
+        file_name: file.name.slice(0, 255),
+        size_bytes: file.size,
+        mime_type: contentType,
+      })
       .select()
       .single();
-    if (error || !data) {
+    if (insertError || !data) {
       await supabase.storage.from('resumes').remove([path]);
-      setStep('error');
-      setStepError(error?.message ?? 'Could not save the resume record.');
+      setStage('failed');
+      setError(insertError?.message ?? 'Could not save the resume record.');
       return;
     }
     setResumes((prev) => [data, ...prev]);
@@ -278,33 +240,70 @@ export function ResumeWorkspace({
     router.refresh();
   }
 
-  async function remove(resume: Resume) {
-    const supabase = createClient();
-    const { error } = await supabase.from('resumes').delete().eq('id', resume.id).eq('user_id', userId);
-    if (error) {
-      message.error(error.message);
+  async function saveReview(next: ResumeReview) {
+    if (!active) return;
+    setReview(next);
+    setSaving(true);
+    const response = await fetch(`/api/resumes/${active.id}/review`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ review: next }),
+    });
+    setSaving(false);
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      message.error(body.error ?? 'The review could not be saved.');
+    }
+  }
+
+  async function confirm() {
+    if (!active || !review) return;
+    setSaving(true);
+    const response = await fetch(`/api/resumes/${active.id}/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ review }),
+    });
+    const body = (await response.json()) as { resume?: Resume; error?: string };
+    setSaving(false);
+    if (!response.ok || !body.resume) {
+      setError(body.error ?? 'Database persistence failed.');
+      message.error(body.error ?? 'Could not confirm the extracted information.');
       return;
     }
-    await supabase.storage.from('resumes').remove([resume.file_path]);
-    const rest = resumes.filter((r) => r.id !== resume.id);
-    setResumes(rest);
-    setActiveId(rest[0]?.id ?? null);
-    setStep('idle');
-    message.success('Resume deleted');
+    setResumes((prev) => prev.map((item) => (item.id === active.id ? body.resume! : item)));
+    setReview(readReview(body.resume));
+    setShowMissing(true);
+    message.success('Extracted information confirmed');
+    onConfirmed?.();
     router.refresh();
   }
 
-  async function applyToProfile(key: string, patch: Partial<ProfileSnapshot>) {
-    setApplying(key);
+  async function finishLater() {
+    if (review) await saveReview(review);
+    await fetch('/api/onboarding', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'in_progress', step: review ? 'review' : 'upload' }),
+    });
+    message.success('Progress saved');
+    if (onboarding) router.push('/overview');
+  }
+
+  async function remove(resume: Resume) {
     const supabase = createClient();
-    const { error } = await supabase.from('profiles').update(patch).eq('user_id', userId);
-    setApplying(null);
-    if (error) {
-      message.error(error.message);
+    const { error: deleteError } = await supabase.from('resumes').delete().eq('id', resume.id).eq('user_id', userId);
+    if (deleteError) {
+      message.error(deleteError.message);
       return;
     }
-    setProfile((prev) => ({ ...prev, ...patch }));
-    message.success('Profile updated');
+    await supabase.storage.from('resumes').remove([resume.file_path]);
+    const rest = resumes.filter((item) => item.id !== resume.id);
+    setResumes(rest);
+    setActiveId(rest[0]?.id ?? null);
+    setReview(readReview(rest[0] ?? null));
+    setStage(null);
+    message.success('Resume deleted');
     router.refresh();
   }
 
@@ -315,13 +314,20 @@ export function ResumeWorkspace({
     if (file && !busy) void upload(file);
   }
 
+  function selectSource(value: string | null | undefined) {
+    if (!value) return;
+    setHighlight(value);
+    setSourceNote(value);
+    setMobileTab('preview');
+  }
+
   const fileInput = (
     <input
       ref={input}
       type="file"
-      accept="application/pdf,.pdf"
+      accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       className="hidden"
-      aria-label="Resume PDF"
+      aria-label="Resume file"
       data-testid="resume-input"
       onChange={(event) => {
         const file = event.target.files?.[0];
@@ -331,14 +337,39 @@ export function ResumeWorkspace({
     />
   );
 
-  const progress =
-    step !== 'idle' ? (
-      <ProgressSteps step={step} error={stepError} onRetry={active ? () => void extract(active.id) : undefined} />
-    ) : null;
+  const progress = stage ? (
+    <div className="rounded-[14px] border border-[#E7E8EC] bg-white px-4 py-3" aria-live="polite">
+      {stage === 'failed' || error ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="m-0 text-[14px] font-semibold text-[#BE123C]">{error ?? 'Resume extraction failed.'}</p>
+          {active ? (
+            <Button size="small" onClick={() => void extract(active.id)}>
+              Retry reading
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <ol className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0">
+          {STAGES.map((item, index) => {
+            const currentIndex = stage === 'ready' || stage === 'confirmed' ? STAGES.length : STAGES.findIndex((entry) => entry.key === stage);
+            const done = index < currentIndex || stage === 'ready';
+            const running = item.key === stage;
+            return (
+              <li key={item.key} className={`text-[13.5px] font-semibold ${done ? 'text-[#178A4A]' : running ? 'text-[#0F1222]' : 'text-[#A3A8B3]'}`}>
+                {item.label}
+              </li>
+            );
+          })}
+          {stage === 'ready' ? <li className="text-[13.5px] font-semibold text-[#178A4A]">Ready to review</li> : null}
+        </ol>
+      )}
+    </div>
+  ) : null;
 
   if (!active) {
     return (
-      <div className="space-y-5">
+      <div className={`space-y-4 ${GeistSans.className}`}>
+        {fileInput}
         <label
           onDragOver={(event) => {
             event.preventDefault();
@@ -346,114 +377,381 @@ export function ResumeWorkspace({
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
-          className={[
-            'flex cursor-pointer flex-col items-center justify-center rounded-[20px] border-2 border-dashed px-6 py-16 text-center transition',
-            dragging ? 'border-[#2846F5] bg-[#ECEFFE]' : 'border-[#D4D8E2] bg-white hover:border-[#2846F5]/60',
-            busy ? 'pointer-events-none opacity-70' : '',
-          ].join(' ')}
+          className={`flex cursor-pointer flex-col items-center justify-center rounded-[16px] border-2 border-dashed px-6 py-14 text-center ${dragging ? 'border-[#2846F5] bg-[#ECEFFE]' : 'border-[#D4D8E2] bg-[#FFFcf8]'}`}
         >
-          {fileInput}
-          <motion.span
-            animate={dragging ? { y: -4, scale: 1.05 } : { y: 0, scale: 1 }}
-            className="flex h-16 w-16 items-center justify-center rounded-[18px] bg-[#ECEFFE] text-[#2846F5]"
-          >
-            <UploadCloud size={30} strokeWidth={1.8} />
-          </motion.span>
-          <span className="mt-5 text-[20px] font-extrabold tracking-[-0.02em] text-[#0F1222]">
-            Drop your resume here
-          </span>
-          <span className="mt-1.5 text-[15px] text-[#6B7280]">
-            or <span className="font-semibold text-[#2846F5] underline underline-offset-4">browse files</span>. PDF up
-            to 10 MB.
-          </span>
-          <span className="mt-5 max-w-[460px] text-[13.5px] leading-relaxed text-[#9AA0AC]">
-            Draftly stores the file privately in your account, reads its text, and lets you review what it found before
-            anything is added to your profile.
-          </span>
+          <UploadCloud size={28} className="text-[#2846F5]" />
+          <span className="mt-4 text-[20px] font-extrabold text-[#0F1222]">Drop your resume here</span>
+          <span className="mt-1 text-[15px] text-[#6B7280]">PDF or DOCX up to 10 MB. You review everything before it is saved.</span>
         </label>
         {progress}
+        {error && !stage ? <p className="text-[14px] font-semibold text-[#BE123C]">{error}</p> : null}
       </div>
     );
   }
 
-  const data = active.extracted;
-  const contactRows = data
-    ? [
-        { key: 'email', icon: Mail, label: 'Email', value: data.email, field: null },
-        { key: 'phone', icon: Phone, label: 'Phone', value: data.phone, field: 'phone' as const },
-        { key: 'linkedin', icon: Linkedin, label: 'LinkedIn', value: data.links.linkedin, field: 'linkedin_url' as const },
-        { key: 'github', icon: Github, label: 'GitHub', value: data.links.github, field: 'github_url' as const },
-        { key: 'website', icon: Globe, label: 'Website', value: data.links.website, field: 'website_url' as const },
-      ]
-    : [];
-  const pendingContact = contactRows.filter((r) => r.field && r.value && !same(r.value, profile[r.field]));
-  const existingSkills = new Set(profile.skills.map((s) => s.toLowerCase()));
-  const newSkills = (data?.skills ?? []).filter((s) => !existingSkills.has(s.toLowerCase()));
+  const preview = (
+    <section className="flex min-h-[520px] min-w-0 flex-col overflow-hidden rounded-[16px] border border-[#E7E8EC] bg-[#FFFcf8]">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#E7E8EC] px-3 py-2">
+        <p className="m-0 w-full truncate text-[14px] font-bold sm:mr-auto sm:w-auto">{active.file_name}</p>
+        <Button size="small" aria-label="Previous page" icon={<ChevronLeft size={14} />} disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} />
+        <span className="text-[12.5px] font-semibold text-[#6B7280]">
+          {page} / {pages}
+        </span>
+        <Button size="small" aria-label="Next page" icon={<ChevronRight size={14} />} disabled={page >= pages} onClick={() => setPage((value) => Math.min(pages, value + 1))} />
+        <Button size="small" aria-label="Zoom out" icon={<Minus size={14} />} onClick={() => { setFitWidth(false); setZoom((value) => Math.max(0.6, Number((value - 0.15).toFixed(2)))); }} />
+        <Button size="small" aria-label="Zoom in" icon={<Plus size={14} />} onClick={() => { setFitWidth(false); setZoom((value) => Math.min(2.2, Number((value + 0.15).toFixed(2)))); }} />
+        <Button size="small" onClick={() => setFitWidth(true)}>
+          Fit width
+        </Button>
+        <Button size="small" aria-label="Fullscreen preview" icon={<Maximize2 size={14} />} onClick={() => void previewBox.current?.requestFullscreen?.()} />
+        {downloadUrl ? (
+          <a href={downloadUrl} className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-[#E7E8EC] px-2 text-[12.5px] font-semibold text-[#0F1222]">
+            <Download size={14} /> Download
+          </a>
+        ) : null}
+        <Button size="small" icon={<Upload size={14} />} onClick={() => input.current?.click()} disabled={busy}>
+          Replace
+        </Button>
+      </div>
+      <div ref={previewBox} className="h-[640px] overflow-auto bg-[#F7F5F2] p-3">
+        {active.file_name.toLowerCase().endsWith('.docx') ? (
+          <div className="whitespace-pre-wrap rounded-[12px] bg-white p-4 text-[13.5px] leading-relaxed text-[#3F4554]">
+            {(review?.sourceLines ?? []).map((line, index) => (
+              <p key={`${line}-${index}`} className={`m-0 ${highlight && line.toLowerCase().includes(highlight.toLowerCase().slice(0, 32)) ? 'bg-[#F4C430]/40' : ''}`}>
+                {line}
+              </p>
+            ))}
+          </div>
+        ) : previewUrl ? (
+          <PdfPreview url={previewUrl} fileName={active.file_name} page={page} zoom={zoom} fitWidth={fitWidth} highlight={highlight} onPages={onPages} />
+        ) : (
+          <div className="h-full animate-pulse rounded-[12px] bg-[#ECEDEF]" aria-label="Loading preview" />
+        )}
+      </div>
+      {sourceNote ? <p className="m-0 border-t border-[#E7E8EC] px-3 py-2 text-[12.5px] text-[#6B7280]">Source: {sourceNote}</p> : null}
+    </section>
+  );
+
+  const details = (
+    <section className="h-[700px] min-w-0 overflow-auto rounded-[16px] border border-[#E7E8EC] bg-white p-3">
+      {!review ? (
+        <p className="text-[14px] text-[#6B7280]">
+          {active.status === 'failed' ? active.error_message || 'Resume extraction failed.' : 'Extracted information will appear here after the resume is read.'}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <p className="m-0 break-words text-[13.5px] text-[#6B7280]">{review.projectMessage}</p>
+          {review.warnings.map((warning) => (
+            <p key={warning} className="m-0 text-[13px] text-[#B4410F]">
+              {warning}
+            </p>
+          ))}
+          <Section title="Contact details" count={review.personal.filter((item) => item.value).length}>
+            <p className="sr-only">Personal information</p>
+            {review.personal.map((item) => (
+              <FieldRow
+                key={item.key}
+                label={item.label}
+                value={item.value}
+                status={active.confirmed_at ? 'confirmed' : item.status}
+                match={item.match}
+                current={item.current}
+                editing={editing === item.key}
+                onSelect={() => selectSource(item.source ?? item.value)}
+                onEdit={() => setEditing(item.key)}
+                onChange={(value) =>
+                  setReview((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          personal: prev.personal.map((field) => (field.key === item.key ? { ...field, value, include: Boolean(value) } : field)),
+                        }
+                      : prev,
+                  )
+                }
+                onToggle={() =>
+                  setReview((prev) =>
+                    prev
+                      ? { ...prev, personal: prev.personal.map((field) => (field.key === item.key ? { ...field, include: !field.include } : field)) }
+                      : prev,
+                  )
+                }
+                include={item.include}
+                conflict={item.match === 'conflict'}
+                applyChanges={Boolean(item.applyChanges)}
+                onApply={() =>
+                  setReview((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          personal: prev.personal.map((field: ReviewField) =>
+                            field.key === item.key ? { ...field, applyChanges: !field.applyChanges, include: true } : field,
+                          ),
+                        }
+                      : prev,
+                  )
+                }
+                onRemove={() =>
+                  setReview((prev) =>
+                    prev ? { ...prev, personal: prev.personal.map((field) => (field.key === item.key ? { ...field, include: false, value: null } : field)) } : prev,
+                  )
+                }
+              />
+            ))}
+          </Section>
+          <Section title="Experience" count={review.experiences.length}>
+            {review.experiences.map((item) => (
+              <article key={item.id} className="rounded-[12px] border border-[#EEF0F3] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <button type="button" className="text-left" onClick={() => selectSource(item.source)}>
+                    <p className="m-0 text-[14px] font-bold">
+                      {item.title} · {item.company}
+                    </p>
+                    <p className="m-0 text-[12.5px] text-[#6B7280]">
+                      {[item.start_label, item.is_current ? 'Present' : item.end_label].filter(Boolean).join(' – ') || 'Dates not listed'}
+                    </p>
+                  </button>
+                  <Chip tone={statusTone(active.confirmed_at ? 'confirmed' : item.status)}>{statusLabel(active.confirmed_at ? 'confirmed' : item.status)}</Chip>
+                </div>
+                {item.match !== 'new' ? <p className="mb-0 mt-1 text-[12.5px] text-[#6B7280]">{item.match === 'conflict' ? `Conflict with saved record: ${item.current}` : item.match === 'duplicate' ? 'Already saved. Empty fields can be filled.' : 'Changed compared with the saved record.'}</p> : null}
+                <Input.TextArea
+                  className="mt-2"
+                  rows={2}
+                  value={item.description ?? ''}
+                  aria-label={`Description for ${item.title}`}
+                  onChange={(event) =>
+                    setReview((prev) =>
+                      prev
+                        ? { ...prev, experiences: prev.experiences.map((row) => (row.id === item.id ? { ...row, description: event.target.value } : row)) }
+                        : prev,
+                    )
+                  }
+                />
+                <div className="mt-2 flex gap-2">
+                  <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, experiences: prev.experiences.map((row) => (row.id === item.id ? { ...row, include: !row.include } : row)) } : prev))}>
+                    {item.include ? 'Exclude' : 'Include'}
+                  </Button>
+                  {item.match === 'conflict' ? (
+                    <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, experiences: prev.experiences.map((row) => (row.id === item.id ? { ...row, applyChanges: true, include: true } : row)) } : prev))}>
+                      Use extracted value
+                    </Button>
+                  ) : null}
+                  <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, experiences: prev.experiences.filter((row) => row.id !== item.id) } : prev))}>
+                    Remove
+                  </Button>
+                </div>
+              </article>
+            ))}
+            <Button
+              size="small"
+              className="mt-2"
+              onClick={() =>
+                setReview((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        experiences: [
+                          ...prev.experiences,
+                          {
+                            id: `exp-${crypto.randomUUID()}`,
+                            include: true,
+                            company: 'Company',
+                            title: 'Role',
+                            location: null,
+                            employment_type: null,
+                            start_date: null,
+                            end_date: null,
+                            start_label: null,
+                            end_label: null,
+                            is_current: false,
+                            description: null,
+                            highlights: null,
+                            status: 'needs_review',
+                            match: 'new',
+                          },
+                        ],
+                      }
+                    : prev,
+                )
+              }
+            >
+              Add experience
+            </Button>
+          </Section>
+          <Section title="Education" count={review.education.length}>
+            {review.education.map((item) => (
+              <article key={item.id} className="rounded-[12px] border border-[#EEF0F3] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <button type="button" className="text-left" onClick={() => selectSource(item.source)}>
+                    <p className="m-0 text-[14px] font-bold">{[item.degree, item.school].filter(Boolean).join(', ')}</p>
+                    <p className="m-0 text-[12.5px] text-[#6B7280]">{item.gpa ? `Score ${item.gpa}` : 'Score not listed'}</p>
+                  </button>
+                  <Chip tone={statusTone(active.confirmed_at ? 'confirmed' : item.status)}>{statusLabel(active.confirmed_at ? 'confirmed' : item.status)}</Chip>
+                </div>
+                <Input
+                  className="mt-2"
+                  value={item.school}
+                  aria-label="School"
+                  onChange={(event) =>
+                    setReview((prev) =>
+                      prev ? { ...prev, education: prev.education.map((row) => (row.id === item.id ? { ...row, school: event.target.value } : row)) } : prev,
+                    )
+                  }
+                />
+                <div className="mt-2 flex gap-2">
+                  <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, education: prev.education.map((row) => (row.id === item.id ? { ...row, include: !row.include } : row)) } : prev))}>
+                    {item.include ? 'Exclude' : 'Include'}
+                  </Button>
+                  <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, education: prev.education.filter((row) => row.id !== item.id) } : prev))}>
+                    Remove
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </Section>
+          <Section title="Projects" count={review.projects.length}>
+            {review.projects.length === 0 ? <p className="m-0 text-[13.5px] text-[#6B7280]">{review.projectMessage}</p> : null}
+            {review.projects.map((item) => (
+              <article key={item.id} className="rounded-[12px] border border-[#EEF0F3] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <button type="button" className="text-left" onClick={() => selectSource(item.name)}>
+                    <p className="m-0 text-[14px] font-bold">{item.name}</p>
+                    <p className="m-0 text-[12.5px] text-[#6B7280]">{item.summary || 'Description not listed'}</p>
+                  </button>
+                  <Chip tone={statusTone(active.confirmed_at ? 'confirmed' : item.status)}>{item.needs_details ? 'Needs details' : statusLabel(active.confirmed_at ? 'confirmed' : item.status)}</Chip>
+                </div>
+                {item.match === 'conflict' ? <p className="mb-0 mt-1 text-[12.5px] text-[#B4410F]">Conflict with saved project details.</p> : null}
+                {item.match === 'duplicate' ? <p className="mb-0 mt-1 text-[12.5px] text-[#6B7280]">Possible duplicate of a saved project.</p> : null}
+                <Input
+                  className="mt-2"
+                  value={item.name}
+                  aria-label="Project name"
+                  onChange={(event) =>
+                    setReview((prev) =>
+                      prev ? { ...prev, projects: prev.projects.map((row) => (row.id === item.id ? { ...row, name: event.target.value } : row)) } : prev,
+                    )
+                  }
+                />
+                <Input.TextArea
+                  className="mt-2"
+                  rows={2}
+                  value={item.summary ?? ''}
+                  aria-label={`Summary for ${item.name}`}
+                  onChange={(event) =>
+                    setReview((prev) =>
+                      prev ? { ...prev, projects: prev.projects.map((row) => (row.id === item.id ? { ...row, summary: event.target.value } : row)) } : prev,
+                    )
+                  }
+                />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, projects: prev.projects.map((row) => (row.id === item.id ? { ...row, include: !row.include } : row)) } : prev))}>
+                    {item.include ? 'Exclude' : 'Include'}
+                  </Button>
+                  {item.match === 'conflict' ? (
+                    <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, projects: prev.projects.map((row) => (row.id === item.id ? { ...row, applyChanges: true, include: true } : row)) } : prev))}>
+                      Use extracted value
+                    </Button>
+                  ) : null}
+                  <Button size="small" onClick={() => setReview((prev) => (prev ? { ...prev, projects: prev.projects.filter((row) => row.id !== item.id) } : prev))}>
+                    Remove
+                  </Button>
+                </div>
+              </article>
+            ))}
+            <Button
+              size="small"
+              className="mt-2"
+              onClick={() =>
+                setReview((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        projects: [
+                          ...prev.projects,
+                          {
+                            id: `project-${crypto.randomUUID()}`,
+                            include: true,
+                            name: 'Untitled project',
+                            role: null,
+                            summary: null,
+                            technologies: [],
+                            url: null,
+                            github_url: null,
+                            status: 'needs_review',
+                            match: 'new',
+                            needs_details: true,
+                          },
+                        ],
+                      }
+                    : prev,
+                )
+              }
+            >
+              Add project
+            </Button>
+          </Section>
+          <Section title="Skills" count={review.skills.length}>
+            <div className="flex flex-wrap gap-1.5">
+              {review.skills.map((skill) => (
+                <button key={skill} type="button" onClick={() => selectSource(skill)}>
+                  <Chip tone="blue">{skill}</Chip>
+                </button>
+              ))}
+            </div>
+          </Section>
+          <Section title="Certifications" count={review.certifications.length}>
+            {review.certifications.length ? review.certifications.map((item) => <p key={item} className="m-0 text-[13.5px]">{item}</p>) : <p className="m-0 text-[13.5px] text-[#6B7280]">No certifications found.</p>}
+          </Section>
+          <Section title="Additional information" count={review.languages.length + review.awards.length}>
+            {review.languages.map((item) => (
+              <p key={`lang-${item}`} className="m-0 text-[13.5px]">
+                Language: {item}
+              </p>
+            ))}
+            {review.awards.map((item) => (
+              <p key={`award-${item}`} className="m-0 text-[13.5px]">
+                {item}
+              </p>
+            ))}
+            {!review.languages.length && !review.awards.length ? <p className="m-0 text-[13.5px] text-[#6B7280]">No additional information found.</p> : null}
+          </Section>
+        </div>
+      )}
+    </section>
+  );
 
   return (
-    <div
-      className="space-y-5"
-      onDragOver={(event) => {
-        event.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget === event.target) setDragging(false);
-      }}
-      onDrop={onDrop}
-    >
+    <div className={`max-w-full space-y-4 overflow-x-hidden pb-40 ${GeistSans.className}`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDrop={onDrop}>
       {fileInput}
-      <Panel className={`flex flex-wrap items-center gap-4 p-4 sm:p-5 ${dragging ? 'border-[#2846F5] bg-[#F5F7FF]' : ''}`}>
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-[#FFEDE3] text-[#EA5B1C]">
-          <FileText size={24} strokeWidth={1.9} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="m-0 truncate text-[16px] font-extrabold tracking-[-0.01em]">{active.file_name}</p>
-          <p className="m-0 mt-0.5 text-[13.5px] text-[#6B7280]">
-            {formatSize(active.size_bytes)} · Uploaded {formatDate(active.created_at)}
-            {data ? ` · ${data.pages} page${data.pages === 1 ? '' : 's'}` : ''}
+      <div className="flex flex-wrap items-center gap-2 rounded-[16px] border border-[#E7E8EC] bg-white px-4 py-3">
+        <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
+          <p className="m-0 truncate text-[15px] font-extrabold">{active.file_name}</p>
+          <p className="m-0 text-[12.5px] text-[#6B7280]">
+            {formatSize(active.size_bytes)} · {active.status}
+            {active.confirmed_at ? ' · Confirmed' : ''}
           </p>
         </div>
-        <StatusChip status={active.status} />
-        <div className="flex flex-wrap gap-2">
-          <Tooltip title="Read the PDF again">
-            <Button icon={<RefreshCw size={15} />} onClick={() => void extract(active.id)} disabled={busy}>
-              Re-read
-            </Button>
-          </Tooltip>
-          <Button icon={<Upload size={15} />} onClick={() => input.current?.click()} disabled={busy}>
-            Upload new
-          </Button>
-          <Popconfirm
-            title="Delete this resume?"
-            description="The file and its extracted details are removed."
-            okText="Delete"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => void remove(active)}
-          >
-            <Button aria-label="Delete resume" icon={<Trash2 size={15} />} disabled={busy} />
-          </Popconfirm>
-        </div>
-      </Panel>
+        <Button icon={<RefreshCw size={15} />} onClick={() => void extract(active.id)} disabled={busy}>
+          Re-read
+        </Button>
+        <Button icon={<Upload size={15} />} onClick={() => input.current?.click()} disabled={busy}>
+          Upload new
+        </Button>
+        <Popconfirm title="Delete this resume?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => void remove(active)}>
+          <Button aria-label="Delete resume" icon={<Trash2 size={15} />} disabled={busy} />
+        </Popconfirm>
+      </div>
 
       {resumes.length > 1 ? (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Uploaded resumes">
-          {resumes.map((r) => (
+        <div className="flex flex-wrap gap-2">
+          {resumes.map((item) => (
             <button
-              key={r.id}
+              key={item.id}
               type="button"
-              role="tab"
-              aria-selected={r.id === active.id}
-              onClick={() => setActiveId(r.id)}
-              className={[
-                'inline-flex h-9 max-w-[260px] items-center gap-2 rounded-full border px-4 text-[13.5px] font-semibold transition',
-                r.id === active.id
-                  ? 'border-transparent bg-[#E7EAFD] text-[#1F2A6B]'
-                  : 'border-[#E2E4E9] bg-white text-[#4B5160] hover:border-[#C9CDD6]',
-              ].join(' ')}
+              onClick={() => setActiveId(item.id)}
+              className={`h-9 rounded-full border px-3 text-[13px] font-semibold ${item.id === active.id ? 'border-transparent bg-[#E7EAFD]' : 'border-[#E2E4E9] bg-white'}`}
             >
-              <span className="truncate">{r.file_name}</span>
-              <span className="text-[#9AA0AC]">{formatDate(r.created_at)}</span>
+              {item.file_name}
             </button>
           ))}
         </div>
@@ -461,322 +759,133 @@ export function ResumeWorkspace({
 
       {progress}
 
-      {active.status === 'extracted' ? (
-        <Panel className="p-5 sm:p-6">
-          <PanelHeading
-            title="Profile completion"
-            description={
-              gaps.length
-                ? `${gaps.length} field${gaps.length === 1 ? '' : 's'} still empty. Suggestions come from this resume.`
-                : 'Your profile has the details this resume can fill.'
-            }
-            action={
-              <Button type="primary" loading={applying === 'fill'} onClick={() => void fillEmpty(active.id)}>
-                Fill empty fields
-              </Button>
-            }
-          />
-          {fillNote ? <p className="mb-0 mt-3 text-[14px] font-semibold text-[#178A4A]">{fillNote}</p> : null}
-          {gaps.length ? (
-            <ul className="m-0 mt-4 list-none divide-y divide-[#EEF0F3] p-0">
-              {gaps.map((gap) => (
-                <li key={gap.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <p className="m-0 text-[14.5px] font-bold text-[#0F1222]">{gap.label} is empty</p>
-                    <p className="m-0 mt-1 text-[13.5px] leading-relaxed text-[#6B7280]">
-                      {gap.suggestion
-                        ? `Suggested: ${gap.suggestion}`
-                        : `This resume did not include ${gap.label.toLowerCase()}. Add it yourself to complete your profile.`}
-                    </p>
-                  </div>
-                  <Link href={gap.href} className="text-[13.5px] font-semibold text-[#2846F5]">
-                    Open {gap.href.slice(1)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </Panel>
+      {review ? (
+        <section className="rounded-[16px] border border-[#E7E8EC] bg-white px-4 py-3">
+          <h2 className="m-0 text-[16px] font-extrabold">Profile completion</h2>
+          <p className="mb-0 mt-1 text-[13.5px] text-[#6B7280]">
+            {review.projects.length
+              ? `${review.projects.length} project${review.projects.length === 1 ? '' : 's'} ready to review. Confirm once to save the extracted information.`
+              : review.projectMessage}
+          </p>
+        </section>
       ) : null}
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <Panel className="overflow-hidden p-3">
-          <div className="flex items-center justify-between px-2 pb-3 pt-1">
-            <p className="m-0 text-[16px] font-extrabold">Document</p>
-            {previewUrl ? (
-              <a href={previewUrl} target="_blank" rel="noreferrer" className="hidden text-[14px] font-semibold text-[#2846F5] md:inline">
-                Open in new tab
-              </a>
-            ) : null}
-          </div>
-          <a
-            href={previewUrl ?? undefined}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-3 rounded-[14px] bg-[#F6F7F9] p-4 text-[#0F1222] md:hidden"
+      <div className="flex gap-2 lg:hidden" role="tablist" aria-label="Resume review">
+        {(['preview', 'details'] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === tab}
+            onClick={() => setMobileTab(tab)}
+            className={`h-9 rounded-full px-4 text-[13.5px] font-semibold ${mobileTab === tab ? 'bg-[#E7EAFD] text-[#1F2A6B]' : 'bg-white text-[#4B5160]'}`}
           >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[#FFEDE3] text-[#EA5B1C]">
-              <FileText size={20} />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[15px] font-bold">{active.file_name}</span>
-              <span className="block text-[13.5px] text-[#6B7280]">Tap to open the PDF</span>
-            </span>
-          </a>
-          <div className="hidden h-[720px] overflow-hidden rounded-[14px] bg-[#F1F2F4] md:block">
-            {previewUrl ? (
-              <iframe src={`${previewUrl}#view=FitH`} title={`Preview of ${active.file_name}`} className="h-full w-full border-0" />
-            ) : (
-              <div className="h-full w-full animate-pulse bg-[#ECEDEF]" aria-label="Loading preview" />
-            )}
-          </div>
-        </Panel>
+            {tab === 'preview' ? 'Resume preview' : 'Extracted details'}
+          </button>
+        ))}
+      </div>
 
-        <div className="space-y-5">
-          {!data ? (
-            <Panel className="p-6">
-              <PanelHeading title="Extracted information" />
-              {active.status === 'processing' ? (
-                <div className="mt-5 space-y-3" aria-busy="true">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="h-10 animate-pulse rounded-[12px] bg-[#F1F2F4]" />
-                  ))}
-                </div>
-              ) : (
-                <div className="mt-4">
-                  <Alert
-                    type={active.status === 'failed' ? 'error' : 'info'}
-                    showIcon
-                    title={active.error_message || 'This resume has not been read yet.'}
-                    action={
-                      <Button size="small" onClick={() => void extract(active.id)} disabled={busy}>
-                        {active.status === 'failed' ? 'Retry' : 'Read now'}
-                      </Button>
-                    }
-                  />
-                </div>
-              )}
-            </Panel>
-          ) : (
-            <>
-              <Panel className="p-5 sm:p-6">
-                <PanelHeading
-                  title="Contact details"
-                  description="Compare what the resume says with your profile."
-                  action={
-                    pendingContact.length > 1 ? (
-                      <Button
-                        type="primary"
-                        loading={applying === 'all'}
-                        onClick={() =>
-                          void applyToProfile(
-                            'all',
-                            Object.fromEntries(pendingContact.map((r) => [r.field!, r.value])) as Partial<ProfileSnapshot>,
-                          )
-                        }
-                      >
-                        Apply all
-                      </Button>
-                    ) : undefined
-                  }
-                />
-                <ul className="m-0 mt-4 list-none divide-y divide-[#EEF0F3] p-0">
-                  {contactRows.map((row) => {
-                    const Icon = row.icon;
-                    const inProfile = row.field ? same(row.value, profile[row.field]) : true;
-                    return (
-                      <li key={row.key} className="flex items-center gap-3 py-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#F1F2F4] text-[#4B5160]">
-                          <Icon size={17} />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="m-0 text-[12.5px] font-semibold text-[#6B7280]">{row.label}</p>
-                          <p className={`m-0 truncate text-[14.5px] font-semibold ${row.value ? 'text-[#0F1222]' : 'text-[#A3A8B3]'}`}>
-                            {row.value || 'Not found'}
-                          </p>
-                        </div>
-                        {row.value && row.field ? (
-                          inProfile ? (
-                            <Chip tone="success">
-                              <Check size={13} strokeWidth={2.6} /> In profile
-                            </Chip>
-                          ) : (
-                            <Button
-                              size="small"
-                              loading={applying === row.key}
-                              onClick={() => void applyToProfile(row.key, { [row.field!]: row.value } as Partial<ProfileSnapshot>)}
-                            >
-                              Apply
-                            </Button>
-                          )
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Panel>
+      <div className="grid min-w-0 max-w-full gap-4 lg:grid-cols-[minmax(0,45%)_minmax(0,55%)]">
+        <div className={mobileTab === 'preview' ? 'block' : 'hidden lg:block'}>{preview}</div>
+        <div className={mobileTab === 'details' ? 'block' : 'hidden lg:block'}>{details}</div>
+      </div>
 
-              <Panel className="p-5 sm:p-6">
-                <PanelHeading
-                  title="Skills"
-                  description={
-                    data.skills.length
-                      ? `${data.skills.length} found, ${newSkills.length} not yet in your profile.`
-                      : 'No skills section was detected.'
-                  }
-                  action={
-                    newSkills.length ? (
-                      <Button
-                        type="primary"
-                        loading={applying === 'skills'}
-                        onClick={() =>
-                          void applyToProfile('skills', { skills: [...profile.skills, ...newSkills].slice(0, 60) })
-                        }
-                      >
-                        Add {newSkills.length} to profile
-                      </Button>
-                    ) : undefined
-                  }
-                />
-                {data.skills.length ? (
-                  <div className="mt-4 flex flex-wrap gap-1.5">
-                    {data.skills.map((skill) => (
-                      <Chip key={skill} tone={existingSkills.has(skill.toLowerCase()) ? 'success' : 'blue'}>
-                        {existingSkills.has(skill.toLowerCase()) ? <Check size={12} strokeWidth={2.8} /> : null}
-                        {skill}
-                      </Chip>
-                    ))}
-                  </div>
-                ) : null}
-              </Panel>
+      {showMissing ? (
+        <div className="space-y-3">
+          <h2 className="m-0 text-[18px] font-extrabold">Complete missing details</h2>
+          <MissingAssistant userId={userId} />
+        </div>
+      ) : null}
 
-              <Panel className="p-5 sm:p-6">
-                <PanelHeading
-                  title="Sections"
-                  description={`${data.sections.length} section${data.sections.length === 1 ? '' : 's'} detected from ${data.characters.toLocaleString()} characters.`}
-                />
-                {data.sections.length ? (
-                  <div className="mt-4 space-y-2.5">
-                    {data.sections.map((section, index) => (
-                      <SectionBlock key={`${section.heading}-${index}`} heading={section.heading} text={section.text} />
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mb-0 mt-3 text-[14px] text-[#6B7280]">
-                    No standard headings like Experience or Education were found.
-                  </p>
-                )}
-              </Panel>
-            </>
-          )}
+      <div className="z-20 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-[#E7E8EC] bg-white px-3 py-3 shadow-[0_10px_30px_rgba(15,18,34,0.08)] lg:fixed lg:bottom-3 lg:left-[calc(var(--draftly-sider)+24px)] lg:right-6">
+        <Button onClick={() => router.push(onboarding ? '/overview' : '/overview')}>Back</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button loading={saving} onClick={() => void finishLater()}>
+            Save and finish later
+          </Button>
+          <Button type="primary" loading={saving} disabled={!review || busy} onClick={() => void confirm()}>
+            Confirm and continue
+          </Button>
         </div>
       </div>
     </div>
   );
 }
 
-function StatusChip({ status }: { status: Resume['status'] }) {
-  if (status === 'extracted')
-    return (
-      <Chip tone="success">
-        <Check size={13} strokeWidth={2.6} /> Extracted
-      </Chip>
-    );
-  if (status === 'processing')
-    return (
-      <Chip tone="blue">
-        <LoaderCircle size={13} className="animate-spin" /> Reading
-      </Chip>
-    );
-  if (status === 'failed')
-    return (
-      <Chip tone="orange">
-        <CircleAlert size={13} /> Needs attention
-      </Chip>
-    );
-  return <Chip tone="muted">Uploaded</Chip>;
-}
-
-function SectionBlock({ heading, text }: { heading: string; text: string }) {
-  const [open, setOpen] = useState(false);
-  const long = text.length > 280;
+function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
   return (
-    <div className="rounded-[14px] border border-[#EEF0F3] p-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="m-0 text-[14px] font-extrabold">{heading}</p>
-        <button
-          type="button"
-          onClick={() => void navigator.clipboard.writeText(text)}
-          className="text-[13px] font-semibold text-[#2846F5]"
-        >
-          Copy
-        </button>
-      </div>
-      <p className={`mb-0 mt-2 whitespace-pre-line text-[14px] leading-relaxed text-[#3F4554] ${open || !long ? '' : 'line-clamp-4'}`}>
-        {text}
-      </p>
-      {long ? (
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="mt-2 text-[13px] font-semibold text-[#6B7280] hover:text-[#0F1222]"
-          aria-expanded={open}
-        >
-          {open ? 'Show less' : 'Show more'}
-        </button>
-      ) : null}
+    <div className="rounded-[14px] border border-[#E7E8EC]">
+      <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <span className="text-[14px] font-extrabold">{title}</span>
+        <span className="text-[12.5px] font-semibold text-[#6B7280]">{count}</span>
+      </button>
+      {open ? <div className="space-y-2 px-3 pb-3">{children}</div> : null}
     </div>
   );
 }
 
-function ProgressSteps({ step, error, onRetry }: { step: Step; error: string | null; onRetry?: () => void }) {
-  const order = STEPS.map((s) => s.key);
-  const currentIndex = step === 'done' ? order.length : order.indexOf(step as (typeof order)[number]);
+function FieldRow({
+  label,
+  value,
+  status,
+  match,
+  current,
+  editing,
+  include,
+  conflict,
+  applyChanges,
+  onSelect,
+  onEdit,
+  onChange,
+  onToggle,
+  onApply,
+  onRemove,
+}: {
+  label: string;
+  value: string | null;
+  status: string;
+  match: string;
+  current?: string | null;
+  editing: boolean;
+  include: boolean;
+  conflict: boolean;
+  applyChanges: boolean;
+  onSelect: () => void;
+  onEdit: () => void;
+  onChange: (value: string) => void;
+  onToggle: () => void;
+  onApply: () => void;
+  onRemove: () => void;
+}) {
   return (
-    <AnimatePresence>
-      <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}>
-        <Panel className="p-4 sm:p-5" aria-live="polite">
-          {step === 'error' ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-2 text-[14.5px] font-semibold text-[#BE123C]">
-                <CircleAlert size={17} /> {error}
-              </span>
-              {onRetry ? (
-                <Button size="small" onClick={onRetry}>
-                  Retry reading
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <ol className="m-0 flex list-none flex-wrap items-center gap-x-6 gap-y-2 p-0">
-              {STEPS.map((s, index) => {
-                const done = index < currentIndex;
-                const running = index === currentIndex;
-                return (
-                  <li
-                    key={s.key}
-                    className={`inline-flex items-center gap-2 text-[14px] font-semibold ${done ? 'text-[#178A4A]' : running ? 'text-[#0F1222]' : 'text-[#A3A8B3]'}`}
-                  >
-                    {done ? (
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#10B981] text-white">
-                        <Check size={12} strokeWidth={3} />
-                      </span>
-                    ) : running ? (
-                      <LoaderCircle size={18} className="animate-spin text-[#2846F5]" />
-                    ) : (
-                      <span className="h-5 w-5 rounded-full border-2 border-[#D4D8E0]" />
-                    )}
-                    {s.label}
-                  </li>
-                );
-              })}
-              {step === 'done' ? (
-                <li className="text-[14px] font-semibold text-[#178A4A]">Ready to review</li>
-              ) : null}
-            </ol>
-          )}
-        </Panel>
-      </motion.div>
-    </AnimatePresence>
+    <div className="rounded-[12px] border border-[#EEF0F3] px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className="text-left" onClick={onSelect}>
+          <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{label}</p>
+          {!editing ? <p className="m-0 break-words text-[14px] font-semibold text-[#0F1222]">{value || 'Not found'}</p> : null}
+        </button>
+        <Chip tone={statusTone(status)}>{statusLabel(status)}</Chip>
+      </div>
+      {editing ? <Input className="mt-2" value={value ?? ''} onChange={(event) => onChange(event.target.value)} aria-label={label} /> : null}
+      {conflict ? <p className="mb-0 mt-1 text-[12.5px] text-[#B4410F]">Saved value: {current || 'Empty'}. Extracted value is kept for review.</p> : null}
+      {match === 'duplicate' ? <p className="mb-0 mt-1 text-[12.5px] text-[#6B7280]">Already matches your profile.</p> : null}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className="text-[12.5px] font-semibold text-[#2846F5]" onClick={onEdit}>
+          Edit
+        </button>
+        <button type="button" className="text-[12.5px] font-semibold text-[#2846F5]" onClick={onToggle}>
+          {include ? 'Exclude' : 'Include'}
+        </button>
+        {conflict ? (
+          <button type="button" className="text-[12.5px] font-semibold text-[#2846F5]" onClick={onApply}>
+            {applyChanges ? 'Will update saved value' : 'Use extracted value'}
+          </button>
+        ) : null}
+        <button type="button" className="text-[12.5px] font-semibold text-[#6B7280]" onClick={onRemove}>
+          Remove
+        </button>
+      </div>
+    </div>
   );
 }

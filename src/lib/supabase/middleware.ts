@@ -35,7 +35,8 @@ export async function updateSession(request: NextRequest) {
     path.startsWith('/projects') ||
     path.startsWith('/education') ||
     path.startsWith('/knowledge-base') ||
-    path.startsWith('/settings');
+    path.startsWith('/settings') ||
+    path.startsWith('/onboarding');
 
   if (!user && isProtected) {
     const url = request.nextUrl.clone();
@@ -54,6 +55,19 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = '/overview';
     return NextResponse.redirect(url);
+  }
+
+  if (user && isProtected && !path.startsWith('/onboarding') && !path.startsWith('/api')) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('onboarding_status, onboarding_skipped')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (profile?.onboarding_status === 'pending' && !profile.onboarding_skipped) {
+      const url = request.nextUrl.clone();
+      url.pathname = '/onboarding';
+      return NextResponse.redirect(url);
+    }
   }
 
   return supabaseResponse;

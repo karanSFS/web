@@ -29,6 +29,15 @@ export type Database = {
           summary: string | null;
           skills: string[];
           avatar_path: string | null;
+          onboarding_status: string;
+          onboarding_step: string;
+          onboarding_skipped: boolean;
+          career_preferences: Json;
+          certifications: Json;
+          languages: Json;
+          awards: Json;
+          other_links: Json;
+          not_applicable: string[];
         };
         Insert: {
           created_at?: string;
@@ -49,6 +58,15 @@ export type Database = {
           summary?: string | null;
           skills?: string[];
           avatar_path?: string | null;
+          onboarding_status?: string;
+          onboarding_step?: string;
+          onboarding_skipped?: boolean;
+          career_preferences?: Json;
+          certifications?: Json;
+          languages?: Json;
+          awards?: Json;
+          other_links?: Json;
+          not_applicable?: string[];
         };
         Update: {
           created_at?: string;
@@ -69,6 +87,15 @@ export type Database = {
           summary?: string | null;
           skills?: string[];
           avatar_path?: string | null;
+          onboarding_status?: string;
+          onboarding_step?: string;
+          onboarding_skipped?: boolean;
+          career_preferences?: Json;
+          certifications?: Json;
+          languages?: Json;
+          awards?: Json;
+          other_links?: Json;
+          not_applicable?: string[];
         };
         Relationships: [];
       };
@@ -87,6 +114,12 @@ export type Database = {
           title: string;
           updated_at: string;
           user_id: string;
+          source: string;
+          confirmed: boolean;
+          source_resume_id: string | null;
+          import_key: string | null;
+          start_label: string | null;
+          end_label: string | null;
         };
         Insert: {
           company: string;
@@ -102,6 +135,12 @@ export type Database = {
           title: string;
           updated_at?: string;
           user_id: string;
+          source?: string;
+          confirmed?: boolean;
+          source_resume_id?: string | null;
+          import_key?: string | null;
+          start_label?: string | null;
+          end_label?: string | null;
         };
         Update: {
           company?: string;
@@ -117,6 +156,12 @@ export type Database = {
           title?: string;
           updated_at?: string;
           user_id?: string;
+          source?: string;
+          confirmed?: boolean;
+          source_resume_id?: string | null;
+          import_key?: string | null;
+          start_label?: string | null;
+          end_label?: string | null;
         };
         Relationships: [];
       };
@@ -134,6 +179,12 @@ export type Database = {
           start_date: string | null;
           updated_at: string;
           user_id: string;
+          source: string;
+          confirmed: boolean;
+          source_resume_id: string | null;
+          import_key: string | null;
+          start_label: string | null;
+          end_label: string | null;
         };
         Insert: {
           created_at?: string;
@@ -148,6 +199,12 @@ export type Database = {
           start_date?: string | null;
           updated_at?: string;
           user_id: string;
+          source?: string;
+          confirmed?: boolean;
+          source_resume_id?: string | null;
+          import_key?: string | null;
+          start_label?: string | null;
+          end_label?: string | null;
         };
         Update: {
           created_at?: string;
@@ -162,6 +219,12 @@ export type Database = {
           start_date?: string | null;
           updated_at?: string;
           user_id?: string;
+          source?: string;
+          confirmed?: boolean;
+          source_resume_id?: string | null;
+          import_key?: string | null;
+          start_label?: string | null;
+          end_label?: string | null;
         };
         Relationships: [];
       };
@@ -183,6 +246,14 @@ export type Database = {
           updated_at: string;
           url: string | null;
           user_id: string;
+          github_url: string | null;
+          features: string | null;
+          outcomes: string | null;
+          source: string;
+          confirmed: boolean;
+          needs_details: boolean;
+          source_resume_id: string | null;
+          import_key: string | null;
         };
         Insert: {
           achievements?: string | null;
@@ -201,6 +272,14 @@ export type Database = {
           updated_at?: string;
           url?: string | null;
           user_id: string;
+          github_url?: string | null;
+          features?: string | null;
+          outcomes?: string | null;
+          source?: string;
+          confirmed?: boolean;
+          needs_details?: boolean;
+          source_resume_id?: string | null;
+          import_key?: string | null;
         };
         Update: {
           achievements?: string | null;
@@ -219,6 +298,14 @@ export type Database = {
           updated_at?: string;
           url?: string | null;
           user_id?: string;
+          github_url?: string | null;
+          features?: string | null;
+          outcomes?: string | null;
+          source?: string;
+          confirmed?: boolean;
+          needs_details?: boolean;
+          source_resume_id?: string | null;
+          import_key?: string | null;
         };
         Relationships: [];
       };
@@ -288,6 +375,36 @@ export type Database = {
         };
         Relationships: [];
       };
+      resume_imports: {
+        Row: {
+          id: string;
+          user_id: string;
+          resume_id: string | null;
+          content_hash: string | null;
+          status: string;
+          summary: Json | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          resume_id?: string | null;
+          content_hash?: string | null;
+          status?: string;
+          summary?: Json | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          resume_id?: string | null;
+          content_hash?: string | null;
+          status?: string;
+          summary?: Json | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       resumes: {
         Row: {
           created_at: string;
@@ -300,6 +417,11 @@ export type Database = {
           status: ResumeStatus;
           updated_at: string;
           user_id: string;
+          review: Json | null;
+          confirmed_at: string | null;
+          content_hash: string | null;
+          processing_stage: string | null;
+          mime_type: string | null;
         };
         Insert: {
           created_at?: string;
@@ -312,6 +434,11 @@ export type Database = {
           status?: ResumeStatus;
           updated_at?: string;
           user_id: string;
+          review?: Json | null;
+          confirmed_at?: string | null;
+          content_hash?: string | null;
+          processing_stage?: string | null;
+          mime_type?: string | null;
         };
         Update: {
           created_at?: string;
@@ -324,6 +451,11 @@ export type Database = {
           status?: ResumeStatus;
           updated_at?: string;
           user_id?: string;
+          review?: Json | null;
+          confirmed_at?: string | null;
+          content_hash?: string | null;
+          processing_stage?: string | null;
+          mime_type?: string | null;
         };
         Relationships: [];
       };
@@ -438,6 +570,8 @@ export type ResumeExperience = {
   is_current: boolean;
   description: string | null;
   highlights: string | null;
+  start_label?: string | null;
+  end_label?: string | null;
 };
 
 export type ResumeEducation = {
@@ -449,6 +583,8 @@ export type ResumeEducation = {
   end_date: string | null;
   gpa: string | null;
   highlights: string | null;
+  start_label?: string | null;
+  end_label?: string | null;
 };
 
 export type ResumeProject = {
@@ -457,6 +593,17 @@ export type ResumeProject = {
   summary: string | null;
   technologies: string[];
   url: string | null;
+  github_url?: string | null;
+  features?: string | null;
+  responsibilities?: string | null;
+  contributions?: string | null;
+  challenges?: string | null;
+  solutions?: string | null;
+  achievements?: string | null;
+  outcomes?: string | null;
+  confidence?: number;
+  needs_details?: boolean;
+  source?: string | null;
 };
 
 export type ResumeExtraction = {
@@ -474,6 +621,17 @@ export type ResumeExtraction = {
   experiences?: ResumeExperience[];
   education?: ResumeEducation[];
   projects?: ResumeProject[];
+  certifications?: string[];
+  languages?: string[];
+  awards?: string[];
+  portfolio_url?: string | null;
+  other_links?: string[];
+  current_company?: string | null;
+  current_title?: string | null;
+  total_experience_months?: number | null;
+  project_outcome?: 'none' | 'partial' | 'found' | 'extraction_failed' | 'validation_failed' | 'persistence_failed';
+  warnings?: string[];
+  source_lines?: string[];
 };
 export type Resume = Database['public']['Tables']['resumes']['Row'];
 export type KnowledgeSource = 'project' | 'answer' | 'experience' | 'education' | 'resume' | 'profile';

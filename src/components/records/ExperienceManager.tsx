@@ -204,10 +204,12 @@ export function ExperienceManager({ initial, userId }: { initial: WorkExperience
                     </div>
 
                     <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[13.5px] font-medium text-[#6B7280]">
-                      {dateRange(row.start_date, row.end_date, row.is_current) ? (
+                      {row.start_label || row.end_label || dateRange(row.start_date, row.end_date, row.is_current) ? (
                         <span className="inline-flex items-center gap-1.5">
                           <CalendarDays size={14} />
-                          {dateRange(row.start_date, row.end_date, row.is_current)}
+                          {row.start_label || row.end_label
+                            ? [row.start_label, row.is_current ? 'Present' : row.end_label].filter(Boolean).join(' – ')
+                            : dateRange(row.start_date, row.end_date, row.is_current)}
                           {span ? <span className="text-[#A3A8B3]">· {span}</span> : null}
                         </span>
                       ) : null}

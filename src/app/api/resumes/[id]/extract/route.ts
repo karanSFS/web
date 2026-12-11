@@ -1,11 +1,14 @@
-import { fillFromResume } from '@/lib/resume-fill';
-import { linesFromItems, parseResume } from '@/lib/resume-parser';
+import { supplementExtraction } from '@/lib/ai/resume-extract';
+import { readResumeDocument, ResumeReadError } from '@/lib/resume-document';
+import { parseResume } from '@/lib/resume-parser';
+import { buildReview, loadReviewContext } from '@/lib/resume-review';
+import type { Json, ResumeExtraction } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/server';
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { extractTextItems, getDocumentProxy } from 'unpdf';
 
 export const runtime = 'nodejs';
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -27,16 +30,18 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     .maybeSingle();
   if (!resume) return NextResponse.json({ error: 'Resume not found.' }, { status: 404 });
 
-  await supabase
-    .from('resumes')
-    .update({ status: 'processing', error_message: null })
-    .eq('id', id)
-    .eq('user_id', user.id);
+  const stage = async (processing_stage: string) => {
+    await supabase
+      .from('resumes')
+      .update({ status: 'processing', processing_stage, error_message: null })
+      .eq('id', id)
+      .eq('user_id', user.id);
+  };
 
   async function fail(message: string, status = 422) {
     const { data } = await supabase
       .from('resumes')
-      .update({ status: 'failed', error_message: message })
+      .update({ status: 'failed', error_message: message, processing_stage: 'failed' })
       .eq('id', id)
       .eq('user_id', user!.id)
       .select()
@@ -44,33 +49,85 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: message, resume: data }, { status });
   }
 
+  await stage('reading');
   const download = await supabase.storage.from('resumes').download(resume.file_path);
   if (download.error || !download.data) return fail('The file could not be read from storage.', 500);
 
   try {
-    const pdf = await getDocumentProxy(new Uint8Array(await download.data.arrayBuffer()));
-    const { totalPages, items } = await extractTextItems(pdf);
-    const lines = linesFromItems(items);
-    if (lines.join('').trim().length < 20) {
-      return fail('No selectable text was found. Scanned PDFs need a text layer to be read.');
+    const bytes = new Uint8Array(await download.data.arrayBuffer());
+    const contentHash = createHash('sha256').update(bytes).digest('hex');
+    const document = await readResumeDocument(bytes, resume.file_name, resume.mime_type);
+    await stage('extracting');
+    let extracted = parseResume(document.lines, document.pages);
+    await stage('projects');
+    const refined = await supplementExtraction(extracted, document.lines);
+    extracted = refined.extracted;
+    if (refined.warning) extracted.warnings = [...(extracted.warnings ?? []), refined.warning];
+    await stage('review');
+    const context = await loadReviewContext(supabase, user.id);
+    let review;
+    try {
+      review = buildReview(extracted, context.profile, context.experiences, context.education, context.projects, document.kind);
+    } catch {
+      extracted.project_outcome = 'validation_failed';
+      extracted.warnings = [...(extracted.warnings ?? []), 'Project validation failed. Review the extracted information.'];
+      review = buildReview(
+        { ...extracted, projects: (extracted.projects ?? []).filter((project) => project.name?.trim()) },
+        context.profile,
+        context.experiences,
+        context.education,
+        context.projects,
+        document.kind,
+      );
+      review.projectOutcome = 'validation_failed';
+      review.projectMessage = 'Project validation failed. Records without a project name were left out.';
     }
-    const extracted = parseResume(lines, totalPages);
+
+    const { data: previous } = await supabase
+      .from('resumes')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('content_hash', contentHash)
+      .neq('id', id)
+      .limit(1);
+    if (previous?.length) {
+      review.warnings = [...review.warnings, 'This resume matches a file you already uploaded. Existing records will be compared, not duplicated.'];
+    }
+
     const { data, error } = await supabase
       .from('resumes')
-      .update({ status: 'extracted', extracted, error_message: null })
+      .update({
+        status: 'extracted',
+        extracted: extracted as ResumeExtraction,
+        review: review as unknown as Json,
+        content_hash: contentHash,
+        processing_stage: 'ready',
+        error_message: null,
+        confirmed_at: null,
+        mime_type: document.kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf',
+      })
       .eq('id', id)
       .eq('user_id', user.id)
       .select()
       .single();
     if (error) return fail('The extracted details could not be saved.', 500);
-    let filled = null;
-    try {
-      filled = await fillFromResume(supabase, user.id, extracted);
-    } catch {
-      filled = null;
-    }
-    return NextResponse.json({ resume: data, filled });
-  } catch {
-    return fail('This PDF could not be read. Try exporting it again as a standard PDF.');
+
+    await supabase.from('resume_imports').insert({
+      user_id: user.id,
+      resume_id: id,
+      content_hash: contentHash,
+      status: 'review',
+      summary: { projects: review.projects.length, outcome: review.projectOutcome },
+    });
+    await supabase
+      .from('profiles')
+      .update({ onboarding_status: 'in_progress', onboarding_step: 'review' })
+      .eq('user_id', user.id)
+      .in('onboarding_status', ['pending', 'in_progress']);
+
+    return NextResponse.json({ resume: data, review });
+  } catch (error) {
+    if (error instanceof ResumeReadError) return fail(error.message);
+    return fail('Resume extraction failed. Try reading the document again.');
   }
 }

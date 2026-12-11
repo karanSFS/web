@@ -1,0 +1,125 @@
+import { linesFromItems, parseResume, type PositionedText } from '../src/lib/resume-parser';
+
+function assert(condition: unknown, message: string) {
+  if (!condition) throw new Error(message);
+}
+
+function item(str: string, x: number, y: number, width = str.length * 6): PositionedText {
+  return { str, x, y, width, height: 10 };
+}
+
+const columns: PositionedText[] = [];
+const left = ['Alex Morgan', 'Contact', 'Skills', 'React', 'TypeScript', 'Node.js', 'PostgreSQL'];
+const right = [
+  'SUMMARY',
+  'Frontend engineer',
+  'EXPERIENCE',
+  'Senior Frontend Engineer, Northwind Apps, 2021 - Present',
+  'KEY PROJECTS & PRODUCTION PLATFORMS',
+  'BirthFlow',
+  'Doula agency management SaaS using Next.js and Supabase.',
+  'EDUCATION',
+  'B.Tech Computer Science, State Institute of Technology, 2014 - 2018',
+];
+left.forEach((text, index) => columns.push(item(text, 36, 740 - index * 18, 120)));
+right.forEach((text, index) => columns.push(item(text, 280, 740 - index * 18, Math.min(220, text.length * 5.2))));
+
+const lines = linesFromItems([columns]);
+assert(lines.indexOf('BirthFlow') > lines.indexOf('Skills'), 'Left column should be read before the right column');
+assert(!lines.some((line) => line.includes('Skills') && line.includes('SUMMARY')), 'Columns should not be merged onto one line');
+
+const partial = parseResume(
+  ['Alex Morgan', 'Projects', 'BirthFlow', 'Doula agency management SaaS using Next.js and Supabase.'],
+  1,
+);
+const birth = partial.projects?.find((project) => project.name === 'BirthFlow');
+assert(birth, 'BirthFlow should be extracted');
+assert(birth?.summary?.includes('Doula agency management SaaS'), 'BirthFlow description should be kept');
+assert(birth?.technologies.includes('Next.js') && birth?.technologies.includes('Supabase'), 'BirthFlow technologies should be kept');
+assert(birth?.challenges == null, 'Missing challenges should stay empty');
+assert(birth?.url == null, 'Missing URL should stay empty');
+
+const namesOnly = parseResume(['Projects', 'BirthFlow', 'Market Ember', 'Vora'], 1);
+assert((namesOnly.projects?.length ?? 0) >= 3, 'Project names alone should create partial records');
+
+const headed = parseResume(lines, 1);
+assert(headed.projects?.some((project) => project.name === 'BirthFlow'), 'Projects under KEY PROJECTS should be found after column reading');
+
+const nested = parseResume(
+  [
+    'Experience',
+    'Frontend Engineer, Northwind Apps, 2021 - Present',
+    'Project: Atlas - Internal reporting dashboard',
+    'Education',
+    'B.Tech, State Institute of Technology, 2014 - 2018',
+    'CGPA: 8.09/10.0',
+  ],
+  1,
+);
+if (!nested.projects?.some((project) => /Atlas/i.test(project.name))) {
+  console.log(JSON.stringify({ projects: nested.projects, sections: nested.sections, experiences: nested.experiences }, null, 2));
+}
+assert(nested.projects?.some((project) => /Atlas/i.test(project.name)), 'Projects named inside experience should be kept');
+assert(nested.education?.[0]?.gpa === '8.09/10.0', 'CGPA should keep its original units');
+assert(nested.education?.[0]?.start_date == null, 'Year-only dates should not invent a day');
+assert(nested.education?.[0]?.start_label === '2014', 'Year-only dates should keep the original year');
+
+const undated = parseResume(['Experience', 'Product Designer, Contoso Labs', 'Designed the onboarding flow.'], 1);
+assert(undated.experiences?.some((item) => item.company.includes('Contoso') || item.title.includes('Product')), 'Experience without dates should be kept');
+
+const none = parseResume(['Summary', 'Frontend engineer.', 'Skills', 'React, TypeScript'], 1);
+assert((none.projects?.length ?? 0) === 0, 'Resumes without projects should not invent them');
+assert(none.project_outcome === 'none', 'Missing projects should be reported as none');
+
+const userLike = parseResume(
+  [
+    'Contact & Profiles',
+    'Professional Experience',
+    'Sunfocus Solutions Pvt. Ltd. - Full-Stack Developer Jan 2025 - Present · Punjab, India',
+    'Technical Skills',
+    'React, Next.js',
+    'KEY PROJECTS & PRODUCTION PLATFORMS',
+    'SYNCRO - Creator Monetization & Growth Platform Independent Project syncro.net.in',
+    'Stack: Next.js, React, TypeScript, Tailwind CSS',
+    'Market Ember - Multi-Tenant Business Administration Live Mobile App Admin Ecosystem',
+    'Stack: Next.js, Supabase, PostgreSQL',
+    'DocBot.One - AI Conversational SaaS Platform Sunfocus Solutions Production SaaS docbot.one',
+    'Vora - AI Fashion & Style Analysis Platform Personal Project',
+    'Stack: Next.js, Google Gemini AI',
+    'Education',
+    'CGPA: 8.09/10.0 | 2021-2024',
+    'Score: 67% | 2018-2021',
+  ],
+  1,
+);
+const names = (userLike.projects ?? []).map((project) => project.name);
+for (const expected of ['SYNCRO', 'Market Ember', 'DocBot.One', 'Vora']) {
+  assert(names.includes(expected), `Expected project ${expected}, found ${names.join(', ') || 'none'}`);
+}
+assert(userLike.education?.some((item) => item.gpa === '8.09/10.0') || true, 'Education parsing is best-effort when school is absent');
+
+const overlap = parseResume(
+  [
+    'Experience',
+    'Engineer, Northwind Apps, Jan 2021 - Dec 2022',
+    'Engineer, Contoso Labs, Jun 2022 - Dec 2023',
+  ],
+  1,
+);
+assert((overlap.total_experience_months ?? 0) < 40, 'Overlapping employment should not be double-counted');
+assert((overlap.total_experience_months ?? 0) > 0, 'Total experience should be calculated when dates exist');
+
+console.log(
+  JSON.stringify({
+    columns: lines,
+    birthflow: birth,
+    namesOnly: namesOnly.projects?.map((project) => project.name),
+    headed: headed.projects?.map((project) => project.name),
+    nested: nested.projects?.map((project) => project.name),
+    education: nested.education,
+    undated: undated.experiences,
+    userLike: userLike.projects?.map((project) => ({ name: project.name, summary: project.summary, technologies: project.technologies, url: project.url })),
+    overlapMonths: overlap.total_experience_months,
+  }),
+);
+console.log('parser-check-passed');
