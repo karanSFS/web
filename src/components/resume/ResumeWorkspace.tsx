@@ -147,11 +147,14 @@ export function ResumeWorkspace({
     return () => {
       cancelled = true;
     };
+    // active object identity changes during status polls; key off stable fields only
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resume file identity
   }, [active?.id, active?.file_path, active?.file_name]);
 
   useEffect(() => {
     setReview(readReview(active));
     setShowMissing(Boolean(active?.confirmed_at));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- review payload / confirmation
   }, [active?.id, active?.review, active?.confirmed_at]);
 
   useEffect(() => {

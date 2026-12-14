@@ -431,7 +431,7 @@ export async function hybridExtractResume(options: {
     conflicts,
   );
 
-  let mergedFields: Record<string, { value: string | null; method: ExtractionMethod; provisional: FieldValidation }> = {
+  const mergedFields: Record<string, { value: string | null; method: ExtractionMethod; provisional: FieldValidation }> = {
     full_name: nameMerge,
     headline: headlineMerge,
     location: locationMerge,

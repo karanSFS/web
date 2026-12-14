@@ -1358,7 +1358,6 @@ export function structureResume(data: ResumeExtraction, lines?: string[], warnin
     .filter((section) => /^profile$/i.test(section.heading.trim()) || /^about me$/i.test(section.heading.trim()))
     .map((section) => section.text)
     .join('\n');
-  const source = lines ?? data.source_lines ?? [];
   // Only take summary from explicit summary/about sections — not inferred prose near a guessed headline.
   const summary = cleanSummary(sectionSummary || profileSummary || data.summary || null);
   const roleTitle =
