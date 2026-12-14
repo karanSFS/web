@@ -11,7 +11,7 @@ export function friendlyAuthError(error: { message?: string; code?: string; stat
   const code = error?.code ?? '';
   const message = error?.message ?? '';
   if (code === 'over_email_send_rate_limit' || /email rate limit exceeded/i.test(message)) {
-    return 'Too many emails were sent recently. Wait a little, then try again.';
+    return 'Draftly’s email provider allows only 2 confirmation emails per hour for the whole project. Wait a full hour after the last successful signup email, then try once — or sign in if this email already works, or use Google sign-in.';
   }
   if (code === 'over_request_rate_limit' || error?.status === 429 || /rate limit/i.test(message)) {
     return 'Too many requests were sent from this device. Wait a minute, then try again.';
