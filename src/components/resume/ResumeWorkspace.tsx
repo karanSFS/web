@@ -195,6 +195,33 @@ export function ResumeWorkspace({
     void extract(active.id);
   }, [active, extract]);
 
+  // Enter finishes an open field edit; Ctrl/Cmd+Enter confirms when review is ready.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Enter') return;
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (target.tagName === 'TEXTAREA' || target.isContentEditable) return;
+      if (busy || saving) return;
+
+      if (editing && !event.metaKey && !event.ctrlKey) {
+        // FieldRow also handles onPressEnter; this covers native inputs.
+        if (target.tagName === 'INPUT' || target.closest('.ant-input')) {
+          event.preventDefault();
+          setEditing(null);
+        }
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && review && !showMissing) {
+        event.preventDefault();
+        void confirm();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   useEffect(() => () => {
     if (poll.current) clearInterval(poll.current);
   }, []);
@@ -346,8 +373,10 @@ export function ResumeWorkspace({
     />
   );
 
+  const stageIndex = stage === 'ready' || stage === 'confirmed' ? STAGES.length : Math.max(0, STAGES.findIndex((entry) => entry.key === stage));
+  const stageLabel = STAGES.find((entry) => entry.key === stage)?.label ?? (stage === 'ready' ? 'Ready to review' : null);
   const progress = stage ? (
-    <div className="rounded-[14px] border border-[#E7E8EC] bg-white px-4 py-3" aria-live="polite">
+    <div className="rounded-[14px] border border-[#E7E8EC] bg-white px-4 py-3" aria-live="polite" aria-busy={busy}>
       {stage === 'failed' || error ? (
         <ErrorNotice
           title="We could not finish reading this resume"
@@ -361,19 +390,36 @@ export function ResumeWorkspace({
           }
         />
       ) : (
-        <ol className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0">
-          {STAGES.map((item, index) => {
-            const currentIndex = stage === 'ready' || stage === 'confirmed' ? STAGES.length : STAGES.findIndex((entry) => entry.key === stage);
-            const done = index < currentIndex || stage === 'ready';
-            const running = item.key === stage;
-            return (
-              <li key={item.key} className={`text-[13.5px] font-semibold ${done ? 'text-[#178A4A]' : running ? 'text-[#0F1222]' : 'text-[#A3A8B3]'}`}>
-                {item.label}
-              </li>
-            );
-          })}
-          {stage === 'ready' ? <li className="text-[13.5px] font-semibold text-[#178A4A]">Ready to review</li> : null}
-        </ol>
+        <div className="space-y-3">
+          {busy ? (
+            <div className="flex items-center gap-3">
+              <span className="draftly-loader-ring inline-block h-8 w-8 shrink-0 rounded-full" aria-hidden />
+              <div className="min-w-0">
+                <p className="m-0 text-[14px] font-extrabold text-[#0F1222]">{stageLabel ?? 'Reading resume…'}</p>
+                <p className="m-0 text-[12.5px] text-[#6B7280]">This usually takes a few seconds. Keep this tab open.</p>
+              </div>
+            </div>
+          ) : null}
+          <div className="h-1.5 overflow-hidden rounded-full bg-[#EEF0F6]" role="progressbar" aria-valuemin={0} aria-valuemax={STAGES.length} aria-valuenow={Math.min(stageIndex + 1, STAGES.length)}>
+            <span
+              className={`block h-full rounded-full bg-[#2846F5] transition-[width] duration-500 ${busy ? 'draftly-loader-bar w-1/2' : ''}`}
+              style={busy ? undefined : { width: `${Math.round((Math.min(stageIndex, STAGES.length) / STAGES.length) * 100)}%` }}
+            />
+          </div>
+          <ol className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0">
+            {STAGES.map((item, index) => {
+              const done = index < stageIndex || stage === 'ready';
+              const running = item.key === stage;
+              return (
+                <li key={item.key} className={`text-[13.5px] font-semibold ${done ? 'text-[#178A4A]' : running ? 'text-[#0F1222]' : 'text-[#A3A8B3]'}`}>
+                  {running && busy ? <span className="draftly-inline-spinner mr-1.5 inline-block h-3 w-3 rounded-full border-2 border-[#2846F5]/25 border-t-[#2846F5] align-[-1px]" aria-hidden /> : null}
+                  {item.label}
+                </li>
+              );
+            })}
+            {stage === 'ready' ? <li className="text-[13.5px] font-semibold text-[#178A4A]">Ready to review</li> : null}
+          </ol>
+        </div>
       )}
     </div>
   ) : null;
@@ -460,16 +506,27 @@ export function ResumeWorkspace({
   const details = (
     <section className="h-[700px] min-w-0 overflow-auto rounded-[16px] border border-[#E7E8EC] bg-white p-3">
       {!review ? (
-        <p className="text-[14px] text-[#6B7280]">
-          {active.status === 'failed' ? (
-            <ErrorNotice
-              title="We could not finish reading this resume"
-              message={active.error_message || 'Retry reading to prepare the review again.'}
-            />
-          ) : (
-            'Extracted information will appear here after the resume is read.'
-          )}
-        </p>
+        active.status === 'failed' ? (
+          <ErrorNotice
+            title="We could not finish reading this resume"
+            message={active.error_message || 'Retry reading to prepare the review again.'}
+          />
+        ) : busy ? (
+          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-4 px-4 text-center" role="status" aria-live="polite" aria-busy="true">
+            <span className="draftly-loader-ring inline-block h-12 w-12 rounded-full" aria-hidden />
+            <div>
+              <p className="m-0 text-[16px] font-extrabold text-[#0F1222]">{stageLabel ?? 'Reading your resume…'}</p>
+              <p className="mb-0 mt-1 text-[13.5px] text-[#6B7280]">Extracted details will show here when this step finishes.</p>
+            </div>
+            <div className="w-full max-w-[280px] space-y-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-5/6" />
+            </div>
+          </div>
+        ) : (
+          <p className="text-[14px] text-[#6B7280]">Extracted information will appear here after the resume is read.</p>
+        )
       ) : (
         <div className="space-y-3">
           <p className="m-0 break-words text-[13.5px] text-[#6B7280]">{review.projectMessage}</p>
@@ -491,6 +548,7 @@ export function ResumeWorkspace({
                 editing={editing === item.key}
                 onSelect={() => selectSource(item.source ?? item.value)}
                 onEdit={() => setEditing(item.key)}
+                onDone={() => setEditing(null)}
                 onChange={(value) =>
                   setReview((prev) =>
                     prev
@@ -759,8 +817,8 @@ export function ResumeWorkspace({
         <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
           <p className="m-0 truncate text-[15px] font-extrabold">{active.file_name}</p>
           <p className="m-0 text-[12.5px] text-[#6B7280]">
-            {formatSize(active.size_bytes)} · {active.status}
-            {active.confirmed_at ? ' · Confirmed' : ''}
+            {formatSize(active.size_bytes)}
+            {busy ? ` · ${stageLabel ?? 'Processing'}…` : active.confirmed_at ? ' · Confirmed' : review ? ' · Ready to review' : ` · ${active.status}`}
           </p>
         </div>
         <Button icon={<RefreshCw size={15} />} onClick={() => void extract(active.id)} disabled={busy}>
@@ -781,7 +839,7 @@ export function ResumeWorkspace({
               key={item.id}
               type="button"
               onClick={() => setActiveId(item.id)}
-              className={`h-9 rounded-full border px-3 text-[13px] font-semibold ${item.id === active.id ? 'border-transparent bg-[#E7EAFD]' : 'border-[#E2E4E9] bg-white'}`}
+              className={`h-9 cursor-pointer rounded-full border px-3 text-[13px] font-semibold ${item.id === active.id ? 'border-transparent bg-[#E7EAFD]' : 'border-[#E2E4E9] bg-white'}`}
             >
               {item.file_name}
             </button>
@@ -812,7 +870,7 @@ export function ResumeWorkspace({
             role="tab"
             aria-selected={mobileTab === tab}
             onClick={() => setMobileTab(tab)}
-            className={`h-9 rounded-full px-4 text-[13.5px] font-semibold ${mobileTab === tab ? 'bg-[#E7EAFD] text-[#1F2A6B]' : 'bg-white text-[#4B5160]'}`}
+            className={`h-9 cursor-pointer rounded-full px-4 text-[13.5px] font-semibold ${mobileTab === tab ? 'bg-[#E7EAFD] text-[#1F2A6B]' : 'bg-white text-[#4B5160]'}`}
           >
             {tab === 'preview' ? 'Resume preview' : 'Extracted details'}
           </button>
@@ -839,7 +897,7 @@ export function ResumeWorkspace({
               Save and finish later
             </Button>
           ) : null}
-          <Button type="primary" loading={saving} disabled={!review || busy} onClick={() => void confirm()}>
+          <Button type="primary" loading={saving} disabled={!review || busy} onClick={() => void confirm()} htmlType="button" title="Confirm (Ctrl/Cmd+Enter)">
             Confirm and continue
           </Button>
         </div>
@@ -852,7 +910,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
   const [open, setOpen] = useState(true);
   return (
     <div className="rounded-[14px] border border-[#E7E8EC]">
-      <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+      <button type="button" className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         <span className="text-[14px] font-extrabold">{title}</span>
         <span className="text-[12.5px] font-semibold text-[#6B7280]">{count}</span>
       </button>
@@ -873,6 +931,7 @@ function FieldRow({
   applyChanges,
   onSelect,
   onEdit,
+  onDone,
   onChange,
   onToggle,
   onApply,
@@ -889,6 +948,7 @@ function FieldRow({
   applyChanges: boolean;
   onSelect: () => void;
   onEdit: () => void;
+  onDone?: () => void;
   onChange: (value: string) => void;
   onToggle: () => void;
   onApply: () => void;
@@ -897,7 +957,7 @@ function FieldRow({
   return (
     <div className="rounded-[12px] border border-[#EEF0F3] px-3 py-2">
       <div className="flex items-center justify-between gap-2">
-        <button type="button" className="text-left" onClick={onSelect}>
+        <button type="button" className="cursor-pointer text-left" onClick={onSelect}>
           <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{label}</p>
           {!editing ? (
             <p className={`m-0 break-words text-[14px] font-semibold ${value ? 'text-[#0F1222]' : 'text-[#9AA0AC]'}`}>
@@ -907,22 +967,32 @@ function FieldRow({
         </button>
         <Chip tone={statusTone(status)}>{statusLabel(status)}</Chip>
       </div>
-      {editing ? <Input className="mt-2" value={value ?? ''} onChange={(event) => onChange(event.target.value)} aria-label={label} /> : null}
+      {editing ? (
+        <Input
+          className="mt-2"
+          value={value ?? ''}
+          autoFocus
+          onChange={(event) => onChange(event.target.value)}
+          onPressEnter={() => onDone?.()}
+          onBlur={() => onDone?.()}
+          aria-label={label}
+        />
+      ) : null}
       {conflict ? <p className="mb-0 mt-1 text-[12.5px] text-[#B4410F]">Saved value: {current || 'Empty'}. Extracted value is kept for review.</p> : null}
       {match === 'duplicate' ? <p className="mb-0 mt-1 text-[12.5px] text-[#6B7280]">Already matches your profile.</p> : null}
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className="text-[12.5px] font-semibold text-[#2846F5]" onClick={onEdit}>
-          Edit
+        <button type="button" className="cursor-pointer text-[12.5px] font-semibold text-[#2846F5]" onClick={editing ? () => onDone?.() : onEdit}>
+          {editing ? 'Done' : 'Edit'}
         </button>
-        <button type="button" className="text-[12.5px] font-semibold text-[#2846F5]" onClick={onToggle}>
+        <button type="button" className="cursor-pointer text-[12.5px] font-semibold text-[#2846F5]" onClick={onToggle}>
           {include ? 'Exclude' : 'Include'}
         </button>
         {conflict ? (
-          <button type="button" className="text-[12.5px] font-semibold text-[#2846F5]" onClick={onApply}>
+          <button type="button" className="cursor-pointer text-[12.5px] font-semibold text-[#2846F5]" onClick={onApply}>
             {applyChanges ? 'Will update saved value' : 'Use extracted value'}
           </button>
         ) : null}
-        <button type="button" className="text-[12.5px] font-semibold text-[#6B7280]" onClick={onRemove}>
+        <button type="button" className="cursor-pointer text-[12.5px] font-semibold text-[#6B7280]" onClick={onRemove}>
           Remove
         </button>
       </div>

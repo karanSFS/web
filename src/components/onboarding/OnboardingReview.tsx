@@ -45,6 +45,18 @@ export function OnboardingReview({
   const onPages = useCallback((count: number) => setPages(count), []);
 
   useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || saving) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.tagName === 'TEXTAREA' || target?.isContentEditable) return;
+      event.preventDefault();
+      onConfirm();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onConfirm, saving]);
+
+  useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
     void supabase.storage
@@ -183,35 +195,49 @@ export function OnboardingReview({
           >
             {review.personal.map((item) => (
               <div key={item.key} className="border-t border-[#F0F1F4] py-2 first:border-t-0">
-                <button type="button" className="w-full text-left" onClick={() => setHighlight(item.source ?? item.value)}>
+                <button type="button" className="w-full cursor-pointer text-left" onClick={() => setHighlight(item.source ?? item.value)}>
                   <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{item.label}</p>
-                  {editing === item.key ? (
-                    <input
-                      className="mt-1 h-10 w-full rounded-[10px] border border-[#D9DDE6] px-3 text-[14px]"
-                      value={item.value ?? ''}
-                      aria-label={item.label}
-                      onChange={(event) =>
-                        onReview({
-                          ...review,
-                          personal: review.personal.map((field) =>
-                            field.key === item.key ? { ...field, value: event.target.value, include: Boolean(event.target.value) } : field,
-                          ),
-                        })
-                      }
-                    />
-                  ) : (
+                  {editing !== item.key ? (
                     <p className={`m-0 text-[14px] font-semibold ${item.value ? 'text-[#0F1222]' : 'text-[#9AA0AC]'}`}>
                       {item.value || (item.status === 'needs_review' ? 'Please verify' : 'Not detected — add if needed')}
                     </p>
-                  )}
+                  ) : null}
                 </button>
+                {editing === item.key ? (
+                  <input
+                    className="mt-1 h-10 w-full cursor-text rounded-[10px] border border-[#D9DDE6] px-3 text-[14px]"
+                    value={item.value ?? ''}
+                    aria-label={item.label}
+                    autoFocus
+                    onChange={(event) =>
+                      onReview({
+                        ...review,
+                        personal: review.personal.map((field) =>
+                          field.key === item.key ? { ...field, value: event.target.value, include: Boolean(event.target.value) } : field,
+                        ),
+                      })
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        setEditing(null);
+                      }
+                      if (event.key === 'Escape') setEditing(null);
+                    }}
+                    onBlur={() => setEditing(null)}
+                  />
+                ) : null}
                 <div className="mt-1 flex gap-3">
-                  <button type="button" className="text-[12.5px] font-semibold text-[#2846F5]" onClick={() => setEditing(item.key)}>
-                    Edit
+                  <button
+                    type="button"
+                    className="cursor-pointer text-[12.5px] font-semibold text-[#2846F5]"
+                    onClick={() => setEditing((prev) => (prev === item.key ? null : item.key))}
+                  >
+                    {editing === item.key ? 'Done' : 'Edit'}
                   </button>
                   <button
                     type="button"
-                    className="text-[12.5px] font-semibold text-[#2846F5]"
+                    className="cursor-pointer text-[12.5px] font-semibold text-[#2846F5]"
                     onClick={() =>
                       onReview({
                         ...review,
@@ -411,12 +437,14 @@ export function OnboardingReview({
         </div>
 
         {error ? <ErrorNotice className="mt-3" title="Could not confirm these details" message={error} /> : null}
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+          <p className="m-0 text-[12.5px] text-[#6B7280]">Press Enter in a field to save · Ctrl/Cmd+Enter to confirm</p>
           <button
             type="button"
             disabled={saving}
             onClick={onConfirm}
-            className="inline-flex h-12 items-center gap-2 rounded-[12px] bg-[#2846F5] px-5 text-[15px] font-semibold text-white shadow-[0_8px_18px_rgba(40,70,245,0.22)] transition hover:bg-[#1F3AE0] disabled:opacity-60"
+            title="Confirm (Ctrl/Cmd+Enter)"
+            className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-[12px] bg-[#2846F5] px-5 text-[15px] font-semibold text-white shadow-[0_8px_18px_rgba(40,70,245,0.22)] transition hover:bg-[#1F3AE0] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? 'Saving…' : 'Confirm and continue'}
             <span aria-hidden="true">→</span>

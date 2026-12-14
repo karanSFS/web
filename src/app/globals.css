@@ -40,6 +40,31 @@
     outline: 2px solid var(--draftly-primary);
     outline-offset: 2px;
   }
+
+  /* Clickable controls should show a pointer cursor */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  a[href],
+  label[for],
+  summary,
+  input[type='button']:not(:disabled),
+  input[type='submit']:not(:disabled),
+  input[type='file']:not(:disabled),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  select:not(:disabled),
+  .ant-btn:not(:disabled):not(.ant-btn-disabled),
+  .ant-upload,
+  .cursor-pointer {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled='true'],
+  .ant-btn:disabled,
+  .ant-btn-disabled {
+    cursor: not-allowed;
+  }
 }
 
 .draftly-card {
