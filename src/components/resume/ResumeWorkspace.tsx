@@ -54,7 +54,7 @@ function formatSize(bytes: number) {
 function statusLabel(status: string) {
   if (status === 'confirmed') return 'Confirmed';
   if (status === 'needs_review') return 'Needs review';
-  if (status === 'missing_details') return 'Missing details';
+  if (status === 'missing_details') return 'Not detected';
   return 'Extracted';
 }
 
@@ -889,7 +889,11 @@ function FieldRow({
       <div className="flex items-center justify-between gap-2">
         <button type="button" className="text-left" onClick={onSelect}>
           <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{label}</p>
-          {!editing ? <p className="m-0 break-words text-[14px] font-semibold text-[#0F1222]">{value || 'Not found'}</p> : null}
+          {!editing ? (
+            <p className={`m-0 break-words text-[14px] font-semibold ${value ? 'text-[#0F1222]' : 'text-[#9AA0AC]'}`}>
+              {value || 'Not detected — add if needed'}
+            </p>
+          ) : null}
         </button>
         <Chip tone={statusTone(status)}>{statusLabel(status)}</Chip>
       </div>

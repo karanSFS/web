@@ -7,6 +7,7 @@ import type {
   WorkExperience,
 } from '@/lib/database.types';
 import { generatedName } from '@/lib/profile-quality';
+import { personalFieldStatus } from '@/lib/resume-confidence';
 import { separateProjectIdentity } from '@/lib/resume-parser';
 import { projectMessage, resumeReviewSchema, type ResumeReview, type ReviewField } from '@/lib/resume-schema';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -26,6 +27,8 @@ function field(
   label: string,
   value: string | null | undefined,
   current: string | null | undefined,
+  sourceLines?: string[],
+  email?: string | null,
 ): ReviewField {
   const next = clip(value, 2000);
   const existing = clip(current, 2000);
@@ -33,16 +36,27 @@ function field(
   if (next && existing && norm(next) === norm(existing)) match = 'duplicate';
   else if (next && existing && norm(next) !== norm(existing)) match = 'conflict';
   else if (next && existing) match = 'changed';
+  const confidenceStatus = personalFieldStatus(key, next, sourceLines, email);
+  // If confidence says missing, blank the value so the UI never shows a weak guess.
+  const safeValue = confidenceStatus === 'missing_details' && key !== 'email' && key !== 'phone' ? null : next;
+  const status =
+    match === 'conflict'
+      ? 'needs_review'
+      : !safeValue
+        ? 'missing_details'
+        : confidenceStatus === 'needs_review'
+          ? 'needs_review'
+          : 'extracted';
   return {
     key,
     label,
-    value: next,
-    include: Boolean(next) && match !== 'conflict',
+    value: safeValue,
+    include: Boolean(safeValue) && match !== 'conflict',
     applyChanges: false,
-    status: !next ? 'missing_details' : match === 'conflict' ? 'needs_review' : 'extracted',
+    status,
     match,
     current: existing,
-    source: clip(next, 400),
+    source: clip(safeValue, 400),
   };
 }
 
@@ -54,12 +68,13 @@ export function buildReview(
   projects: Project[],
   kind: 'pdf' | 'docx' = 'pdf',
 ): ResumeReview {
+  const sourceLines = extracted.source_lines;
   const personal: ReviewField[] = [
-    field('full_name', 'Full name', extracted.fullName, profile?.full_name),
-    field('email', 'Email', extracted.email, profile?.email),
-    field('phone', 'Phone', extracted.phone, profile?.phone),
-    field('location', 'Location', extracted.location, profile?.location),
-    field('headline', 'Professional title', extracted.headline ?? extracted.current_title, profile?.headline),
+    field('full_name', 'Full name', extracted.fullName, profile?.full_name, sourceLines, extracted.email),
+    field('email', 'Email', extracted.email, profile?.email, sourceLines, extracted.email),
+    field('phone', 'Phone', extracted.phone, profile?.phone, sourceLines, extracted.email),
+    field('location', 'Location', extracted.location, profile?.location, sourceLines, extracted.email),
+    field('headline', 'Professional title', extracted.headline, profile?.headline, sourceLines, extracted.email),
     field(
       'summary',
       'Professional summary',
@@ -69,11 +84,13 @@ export function buildReview(
         .replace(/\s+/g, ' ')
         .trim() || null,
       profile?.summary,
+      sourceLines,
+      extracted.email,
     ),
-    field('linkedin_url', 'LinkedIn', extracted.links.linkedin, profile?.linkedin_url),
-    field('github_url', 'GitHub', extracted.links.github, profile?.github_url),
-    field('website_url', 'Website', extracted.links.website, profile?.website_url),
-    field('portfolio_url', 'Portfolio', extracted.portfolio_url, profile?.portfolio_url),
+    field('linkedin_url', 'LinkedIn', extracted.links.linkedin, profile?.linkedin_url, sourceLines, extracted.email),
+    field('github_url', 'GitHub', extracted.links.github, profile?.github_url, sourceLines, extracted.email),
+    field('website_url', 'Website', extracted.links.website, profile?.website_url, sourceLines, extracted.email),
+    field('portfolio_url', 'Portfolio', extracted.portfolio_url, profile?.portfolio_url, sourceLines, extracted.email),
   ];
 
   const reviewExperiences = (extracted.experiences ?? []).map((item, index) => {

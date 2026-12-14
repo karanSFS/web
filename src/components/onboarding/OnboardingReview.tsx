@@ -200,7 +200,9 @@ export function OnboardingReview({
                       }
                     />
                   ) : (
-                    <p className="m-0 text-[14px] font-semibold text-[#0F1222]">{item.value || 'Not found'}</p>
+                    <p className={`m-0 text-[14px] font-semibold ${item.value ? 'text-[#0F1222]' : 'text-[#9AA0AC]'}`}>
+                      {item.value || (item.status === 'needs_review' ? 'Please verify' : 'Not detected — add if needed')}
+                    </p>
                   )}
                 </button>
                 <div className="mt-1 flex gap-3">

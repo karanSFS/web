@@ -69,11 +69,13 @@ async function scrapeMarkdown(url: string): Promise<string | null> {
 export async function enrichProjectsFromPages(extracted: ResumeExtraction): Promise<ResumeExtraction> {
   if (!firecrawlConfigured() || process.env.DRAFTLY_FIRECRAWL_MOCK === '1') return extracted;
   const projects = [...(extracted.projects ?? [])];
+  const warnings = [...(extracted.warnings ?? [])];
   const targets = projects
     .map((project, index) => ({ project, index, url: publicHttpUrl(project.url) }))
     .filter((item): item is { project: ResumeProject; index: number; url: string } => Boolean(item.url))
     .slice(0, MAX_PAGES);
 
+  let enriched = 0;
   for (const target of targets) {
     try {
       const page = await scrapeMarkdown(target.url);
@@ -81,12 +83,23 @@ export async function enrichProjectsFromPages(extracted: ResumeExtraction): Prom
       const current = projects[target.index];
       if (!current) continue;
       const next = { ...current };
+      let changed = false;
       if ((!next.summary || next.summary.trim().length < 40) && excerpt(page)) {
         next.summary = excerpt(page);
+        changed = true;
       }
       if (!next.features?.trim()) {
         const feature = excerpt(page);
-        if (feature) next.features = feature;
+        if (feature) {
+          next.features = feature;
+          changed = true;
+        }
+      }
+      if (changed) {
+        next.source = `Project website (not on resume): ${target.url}`;
+        next.needs_details = true;
+        next.confidence = Math.min(next.confidence ?? 0.7, 0.55);
+        enriched += 1;
       }
       projects[target.index] = next;
     } catch {
@@ -94,5 +107,11 @@ export async function enrichProjectsFromPages(extracted: ResumeExtraction): Prom
     }
   }
 
-  return { ...extracted, projects };
+  if (enriched > 0) {
+    const note =
+      'Some project details were filled from linked project websites (not the resume text). Review those before confirming.';
+    if (!warnings.some((w) => w.includes('project websites'))) warnings.push(note);
+  }
+
+  return { ...extracted, projects, warnings: warnings.slice(0, 20) };
 }

@@ -5,6 +5,7 @@ import type {
   ResumeProject,
   ResumeSection,
 } from '@/lib/database.types';
+import { sanitizeExtraction } from './resume-confidence';
 
 export type PositionedText = { str: string; x: number; y: number; width: number; height: number };
 
@@ -1047,6 +1048,7 @@ function usableLocation(value: string | null | undefined): string | null {
   if (/[.!?]$/.test(trimmed)) return null;
   if (LOCATION_PROSE_RE.test(trimmed)) return null;
   if (NAME_BLOCK_RE.test(trimmed) || HEADLINE_BLOCK_RE.test(trimmed)) return null;
+  if (JOB_WORD_RE.test(trimmed)) return null;
   const cityState = /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(trimmed);
   if (!cityState && (trimmed.includes(',') || trimmed.split(/\s+/).length > 5)) return null;
   return trimmed;
@@ -1260,7 +1262,7 @@ export function parseResume(lines: string[], pages: number): ResumeExtraction {
         ? 'partial'
         : 'found';
 
-  return {
+  const combined: ResumeExtraction = {
     ...extracted,
     ...structured,
     certifications: safe('Certifications', () => listFromSection(sectionText(extracted, /certif|licen/i)), [], warnings),
@@ -1273,6 +1275,8 @@ export function parseResume(lines: string[], pages: number): ResumeExtraction {
     warnings,
     source_lines: lines.slice(0, 400),
   };
+  // Prefer blank over wrong for personal fields shown in review.
+  return sanitizeExtraction(combined, lines);
 }
 
 export function structureResume(data: ResumeExtraction, lines?: string[], warnings: string[] = []): {
@@ -1326,7 +1330,6 @@ export function structureResume(data: ResumeExtraction, lines?: string[], warnin
     warnings,
   );
   const current = experiences.find((item) => item.is_current) ?? experiences[0] ?? null;
-  const currentLocation = current?.location ?? null;
   const sectionSummary = data.sections
     .filter((section) => /summary|about|objective/i.test(section.heading) && !/contact|profile/i.test(section.heading))
     .map((section) => section.text)
@@ -1336,24 +1339,16 @@ export function structureResume(data: ResumeExtraction, lines?: string[], warnin
     .map((section) => section.text)
     .join('\n');
   const source = lines ?? data.source_lines ?? [];
-  const headlineIndex = header.headline ? source.findIndex((line) => line.trim() === header.headline) : -1;
-  const proseLines: string[] = [];
-  if (headlineIndex >= 0) {
-    for (const line of source.slice(headlineIndex + 1)) {
-      if (isHeading(line) || RANGE_RE.test(line) || YEAR_RANGE_RE.test(line)) break;
-      if (line.includes('·') && line.length < 100) continue;
-      if (line.length < 40 && !proseLines.length) continue;
-      if (line.length < 28) break;
-      proseLines.push(line);
-      if (proseLines.join(' ').length > 900) break;
-    }
-  }
-  const prose = proseLines.join(' ');
-  const summary = cleanSummary(sectionSummary || profileSummary || prose || data.summary || null);
+  // Only take summary from explicit summary/about sections — not inferred prose near a guessed headline.
+  const summary = cleanSummary(sectionSummary || profileSummary || data.summary || null);
+  const roleTitle =
+    usableHeadline(current?.title) && JOB_WORD_RE.test(current?.title ?? '') ? usableHeadline(current?.title) : null;
   return {
     fullName: usableName(header.fullName, data.email) ?? usableName(data.fullName, data.email),
-    headline: usableHeadline(header.headline) ?? usableHeadline(data.headline) ?? usableHeadline(current?.title) ?? null,
-    location: usableLocation(header.location) ?? usableLocation(data.location) ?? usableLocation(currentLocation),
+    // Prefer header headline; only fall back to a clear job-title from experience (never education crumbs).
+    headline: usableHeadline(header.headline) ?? usableHeadline(data.headline) ?? roleTitle,
+    // Never borrow experience meta as personal location — that caused prose fragments in review.
+    location: usableLocation(header.location) ?? usableLocation(data.location),
     summary,
     experiences,
     education,

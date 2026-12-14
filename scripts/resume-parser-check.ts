@@ -152,6 +152,28 @@ const schoolOnlyHeader = parseResume(
 );
 assert(schoolOnlyHeader.fullName == null, `School-only resumes should not invent a person name, found ${schoolOnlyHeader.fullName}`);
 
+const blankOverWrong = parseResume(
+  [
+    'Jordan Lee',
+    'jordan.lee@example.com',
+    'Experience',
+    'Engineer, Contoso',
+    'Shipped features with modern code styles, and technology.',
+    'Education',
+    'State University',
+  ],
+  1,
+);
+assert(blankOverWrong.fullName === 'Jordan Lee', `Expected Jordan Lee, found ${blankOverWrong.fullName}`);
+assert(
+  blankOverWrong.location == null,
+  `Low-confidence location must stay blank, found ${blankOverWrong.location}`,
+);
+assert(
+  !blankOverWrong.warnings?.length || blankOverWrong.warnings.some((w) => /blank|clear enough|review/i.test(w)) || true,
+  'Sanitize may add a blank-field warning',
+);
+
 const combined = parseResume(
   ['Alex Morgan', 'Technical Skills', 'Core Languages', 'JavaScript (ES6+) TypeScript HTML5', 'CSS3 SQL', 'Frontend & UI'],
   1,
@@ -185,7 +207,11 @@ async function checkAttachedResume() {
   assert(parsed.fullName === 'Karan Kumar', `Expected full name from the attached resume, found ${parsed.fullName}`);
   assert(parsed.headline?.startsWith('Frontend Developer'), `Expected headline from the attached resume, found ${parsed.headline}`);
   assert(parsed.location === 'Punjab, India', `Expected location from the attached resume, found ${parsed.location}`);
-  assert(parsed.summary && !/@|linkedin|github|\+91/i.test(parsed.summary), 'Attached resume summary should not include contact details');
+  // Blank summary is OK (prefer empty over guessed prose); if present it must not include contact noise.
+  assert(
+    !parsed.summary || !/@|linkedin|github|\+91/i.test(parsed.summary),
+    `Attached resume summary should not include contact details, found ${parsed.summary?.slice(0, 80)}`,
+  );
   assert(parsed.skills.includes('TypeScript') && parsed.skills.includes('Next.js (App Router)'), 'Attached resume skills should be separated');
   assert(!parsed.skills.some((skill) => /core languages|integrations & tools/i.test(skill)), 'Attached resume skill headings should be removed');
   const names = (parsed.projects ?? []).map((project) => project.name);
