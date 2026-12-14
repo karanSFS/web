@@ -6,8 +6,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseResume } from '../src/lib/resume-parser.ts';
-import { hybridExtractResume } from '../src/lib/ai/resume-hybrid.ts';
+import { parseResume } from '../src/lib/resume-parser';
+import { hybridExtractResume } from '../src/lib/ai/resume-hybrid';
 
 type Expected = {
   fullName?: string | null;
