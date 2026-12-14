@@ -22,6 +22,7 @@ export function DeleteAccount({
   const search = useSearchParams();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [passwordLocked, setPasswordLocked] = useState(true);
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -32,10 +33,20 @@ export function DeleteAccount({
     if (search.get('delete_reauth') === '1') setOpen(true);
   }, [search]);
 
+  // Block browser / password-manager autofill on this destructive confirmation field.
+  useEffect(() => {
+    if (!open) return;
+    setPassword('');
+    setPasswordLocked(true);
+    const clear = window.setTimeout(() => setPassword(''), 50);
+    return () => window.clearTimeout(clear);
+  }, [open]);
+
   function close() {
     if (busy) return;
     setOpen(false);
     setPassword('');
+    setPasswordLocked(true);
     setConfirmation('');
     setError(null);
   }
@@ -138,7 +149,16 @@ export function DeleteAccount({
             <Input.Password
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
+              onFocus={() => setPasswordLocked(false)}
+              readOnly={passwordLocked}
+              name="draftly-delete-account-password"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-form-type="other"
               placeholder="Enter your password"
               disabled={busy}
             />

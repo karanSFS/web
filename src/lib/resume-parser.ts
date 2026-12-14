@@ -991,12 +991,37 @@ function titleCaseName(value: string): string {
   return value;
 }
 
+const NAME_BLOCK_RE =
+  /\b(university|college|school|institute|academy|polytechnic|campus|faculty|department|courses?|curriculum|bachelor|master|diploma|phd|b\.?tech|m\.?tech|b\.?sc|m\.?sc|gpa|cgpa)\b/i;
+const HEADLINE_BLOCK_RE =
+  /\b(main courses?|coursework|relevant courses?|education|skills?|technologies|projects?|experience|summary|objective|contact|portfolio)\b/i;
+const LOCATION_PROSE_RE =
+  /\b(and|the|with|for|from|into|using|code|styles?|technology|technologies|software|systems?|applications?|responsible|developed|built|worked)\b/i;
+
+function emailLocalTokens(email?: string | null): string[] {
+  const local = email?.split('@')[0]?.toLowerCase() ?? '';
+  if (!local) return [];
+  return local
+    .split(/[._+\-0-9]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 3);
+}
+
+function nameMatchesEmail(name: string, email?: string | null): boolean {
+  const tokens = emailLocalTokens(email);
+  if (!tokens.length) return false;
+  const compact = name.toLowerCase().replace(/[^a-z]/g, '');
+  const parts = name.toLowerCase().split(/\s+/).filter(Boolean);
+  return tokens.some((token) => compact.includes(token) || parts.some((part) => part.startsWith(token) || token.startsWith(part)));
+}
+
 function usableName(value: string | null | undefined, email?: string | null): string | null {
   const trimmed = value?.trim() ?? '';
   if (!trimmed || trimmed.includes('@') || isContactLabel(trimmed) || isHeading(trimmed)) return null;
   const local = email?.split('@')[0]?.toLowerCase();
   if (local && trimmed.toLowerCase() === local) return null;
   if (/^i am\b/i.test(trimmed)) return null;
+  if (NAME_BLOCK_RE.test(trimmed)) return null;
   if (/\b(portfolio|contact|skills|profile|resume|curriculum|experience|education|projects?)\b/i.test(trimmed)) return null;
   if (JOB_WORD_RE.test(trimmed)) return null;
   const words = trimmed.split(/\s+/);
@@ -1009,6 +1034,8 @@ function usableName(value: string | null | undefined, email?: string | null): st
 function usableHeadline(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? '';
   if (!trimmed || isContactLabel(trimmed) || isHeading(trimmed) || trimmed.includes('@')) return null;
+  if (HEADLINE_BLOCK_RE.test(trimmed) && !JOB_WORD_RE.test(trimmed)) return null;
+  if (NAME_BLOCK_RE.test(trimmed) && !JOB_WORD_RE.test(trimmed)) return null;
   if (trimmed.length > 160) return null;
   return trimmed;
 }
@@ -1016,7 +1043,12 @@ function usableHeadline(value: string | null | undefined): string | null {
 function usableLocation(value: string | null | undefined): string | null {
   const trimmed = value?.replace(/^(?:location|address)\s*[:\-]?\s*/i, '').trim() ?? '';
   if (!trimmed || isContactLabel(trimmed) || isHeading(trimmed) || trimmed.includes('@') || /\d{6,}/.test(trimmed)) return null;
-  if (trimmed.length > 120) return null;
+  if (trimmed.length > 80) return null;
+  if (/[.!?]$/.test(trimmed)) return null;
+  if (LOCATION_PROSE_RE.test(trimmed)) return null;
+  if (NAME_BLOCK_RE.test(trimmed) || HEADLINE_BLOCK_RE.test(trimmed)) return null;
+  const cityState = /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(trimmed);
+  if (!cityState && (trimmed.includes(',') || trimmed.split(/\s+/).length > 5)) return null;
   return trimmed;
 }
 
@@ -1036,32 +1068,52 @@ export function cleanSummary(text: string | null | undefined): string | null {
 
 function headerInfo(lines: string[], email?: string | null) {
   const contactish = (line: string) =>
-    /@|https?:|www\.|linkedin|github|\d{7,}/i.test(line) || line.length > 120 || isContactLabel(line);
-  let inSkills = false;
+    /@|https?:|www\.|linkedin|github|\bin\/[a-z0-9_-]+|\d{7,}/i.test(line) || line.length > 120 || isContactLabel(line);
+  const emailIndex = email ? lines.findIndex((line) => line.toLowerCase().includes(email.toLowerCase())) : -1;
+  const firstHeading = lines.findIndex((line) => isHeading(line));
+  let blocked = false;
   const named = lines
     .map((line, index) => {
-      if (isHeading(line)) inSkills = /skill|competenc|tools/i.test(line);
-      if (inSkills) return { line: line.trim(), index, name: null };
+      if (isHeading(line)) {
+        blocked = /skill|competenc|tools|education|experience|project|summary|objective|award|certif/i.test(line);
+      }
+      if (blocked) return { line: line.trim(), index, name: null as string | null };
       return { line: line.trim(), index, name: usableName(line, email) };
     })
-    .filter((item) => item.name);
+    .filter((item): item is { line: string; index: number; name: string } => Boolean(item.name));
   named.sort((a, b) => {
-    const score = (item: { line: string; index: number }) =>
-      (item.line === item.line.toUpperCase() ? 4 : 0) + (item.index < 20 ? 2 : 0) + item.line.split(/\s+/).length;
+    const score = (item: { line: string; index: number; name: string }) => {
+      let value = 0;
+      if (item.index < 12) value += 6;
+      else if (item.index < 25) value += 2;
+      if (firstHeading < 0 || item.index < firstHeading) value += 8;
+      if (emailIndex >= 0) value += Math.max(0, 10 - Math.abs(item.index - emailIndex));
+      if (nameMatchesEmail(item.name, email)) value += 12;
+      if (item.line === item.line.toUpperCase()) value += 1;
+      // Prefer typical person names (2–3 words) over long institutional phrases.
+      value += Math.max(0, 4 - Math.abs(item.line.split(/\s+/).length - 2));
+      return value;
+    };
     return score(b) - score(a);
   });
   const chosen = named[0] ?? null;
   const nameIndex = chosen?.index ?? -1;
-  const nearby = nameIndex >= 0 ? lines.slice(nameIndex + 1, nameIndex + 4) : [];
+  const nearby = nameIndex >= 0 ? lines.slice(nameIndex + 1, nameIndex + 6) : [];
   const headline =
     nearby.find((line) => usableHeadline(line) && !contactish(line) && (JOB_WORD_RE.test(line) || line.includes('·'))) ??
     lines.find((line) => usableHeadline(line) && !contactish(line) && JOB_WORD_RE.test(line) && line.length <= 120 && !line.includes(',')) ??
-    nearby.find((line) => usableHeadline(line) && !contactish(line) && !line.includes(',') && line.length <= 90) ??
     null;
   const labeled = lines.find((line) => /^(?:location|address)\s*[:\-]/i.test(line));
   const labeledIndex = lines.findIndex((line) => /^location$/i.test(line.trim()));
+  const cityStateLine = lines.find(
+    (line) =>
+      /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(line.trim()) &&
+      !contactish(line) &&
+      line.length < 60 &&
+      usableLocation(line),
+  );
   const location =
-    usableLocation(lines.find((line) => /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(line.trim()) && !contactish(line) && line.length < 60) ?? null) ??
+    usableLocation(cityStateLine ?? null) ??
     usableLocation(labeled ?? null) ??
     (labeledIndex >= 0 ? usableLocation(lines[labeledIndex + 1]) : null);
   return {
@@ -1137,10 +1189,22 @@ export function parseResume(lines: string[], pages: number): ResumeExtraction {
   const urls = Array.from(
     text.matchAll(/((?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/[^\s,]*)?)/gi),
   )
-    .map((m) => m[1])
+    .map((m) => m[1].replace(/[).,;]+$/, ''))
     .filter((u) => !u.includes('@') && !(email && email.toLowerCase().endsWith(u.toLowerCase())));
-  const linkedin = urls.find((u) => /linkedin\.com\//i.test(u));
-  const github = urls.find((u) => /github\.com\//i.test(u));
+
+  const linkedinFromUrl = urls.find((u) => /linkedin\.com\/(?:in|pub)\//i.test(u)) ?? null;
+  const linkedinHandle = text.match(/\bin\/([a-z0-9_-]{2,40})\b/i)?.[1] ?? null;
+  const linkedin =
+    linkedinFromUrl ??
+    (linkedinHandle && !/^(api|www|app|share|feed)$/i.test(linkedinHandle) ? `linkedin.com/in/${linkedinHandle}` : null);
+
+  const githubCandidates = urls.filter((u) => /github\.com\//i.test(u));
+  const githubProfile = githubCandidates.find((u) => {
+    const path = u.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/^github\.com\//i, '');
+    const segments = path.split('/').filter(Boolean);
+    return segments.length === 1 && !/^(features|topics|collections|marketplace|orgs|settings|login|signup)$/i.test(segments[0]);
+  });
+  const github = githubProfile ?? githubCandidates.find((u) => !/github\.com\/[^/]+\/[^/]+/i.test(u)) ?? null;
 
   const sections: ResumeSection[] = [];
   let current: ResumeSection | null = null;

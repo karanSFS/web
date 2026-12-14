@@ -113,6 +113,45 @@ const emailName = parseResume(['LOCATION', 'Email', 'Alex Morgan', 'Frontend Dev
 assert(emailName.fullName !== 'LOCATION', 'Section headings should not become names');
 assert(emailName.headline !== 'LOCATION', 'Section headings should not become headlines');
 
+const amilaLike = parseResume(
+  [
+    'Amila Welihinda',
+    'amilajack@gmail.com 510-552-4814 amilajack.com github.com/amilajack in/amilajack',
+    'Education',
+    'San Jose State University',
+    'Main Courses',
+    'Data Structures and Algorithms',
+    'Skills',
+    'JavaScript TypeScript Rust',
+    'Experience',
+    'Open Source Contributor',
+    'Maintained code styles, and technology.',
+    'Projects',
+    'falcon',
+    'https://github.com/falcon-client/falcon',
+  ],
+  1,
+);
+assert(amilaLike.fullName === 'Amila Welihinda', `Expected Amila Welihinda, found ${amilaLike.fullName}`);
+assert(amilaLike.fullName !== 'San Jose State University', 'University names must not become full name');
+assert(amilaLike.headline !== 'Main Courses', 'Education subheaders must not become professional title');
+assert(
+  !amilaLike.location || !/code styles|technology/i.test(amilaLike.location),
+  `Experience prose must not become location, found ${amilaLike.location}`,
+);
+assert(amilaLike.links.linkedin?.includes('linkedin.com/in/amilajack'), `Expected LinkedIn from in/ handle, found ${amilaLike.links.linkedin}`);
+assert(
+  amilaLike.links.github?.includes('github.com/amilajack') && !/falcon/i.test(amilaLike.links.github ?? ''),
+  `Expected GitHub profile over project repo, found ${amilaLike.links.github}`,
+);
+assert(amilaLike.links.website?.includes('amilajack.com'), `Expected personal website, found ${amilaLike.links.website}`);
+
+const schoolOnlyHeader = parseResume(
+  ['Education', 'San Jose State University', 'Main Courses', 'Discrete Math', 'email@example.com'],
+  1,
+);
+assert(schoolOnlyHeader.fullName == null, `School-only resumes should not invent a person name, found ${schoolOnlyHeader.fullName}`);
+
 const combined = parseResume(
   ['Alex Morgan', 'Technical Skills', 'Core Languages', 'JavaScript (ES6+) TypeScript HTML5', 'CSS3 SQL', 'Frontend & UI'],
   1,
