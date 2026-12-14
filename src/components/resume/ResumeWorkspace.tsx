@@ -51,9 +51,9 @@ const STAGES = [
   { key: 'uploading', label: 'Uploading resume' },
   { key: 'reading', label: 'Reading document' },
   { key: 'extracting', label: 'Deterministic extraction' },
-  { key: 'gemini', label: 'AI analysis (Gemini → OpenAI fallback)' },
-  { key: 'projects', label: 'Verifying projects and skills' },
-  { key: 'review', label: 'Preparing trusted review' },
+  { key: 'gemini', label: 'Cross-checking extracted details' },
+  { key: 'projects', label: 'Identifying projects and skills' },
+  { key: 'review', label: 'Preparing your review' },
 ] as const;
 
 function formatSize(bytes: number) {
@@ -411,7 +411,7 @@ export function ResumeWorkspace({
               <div className="min-w-0">
                 <p className="m-0 text-[14px] font-extrabold text-[#0F1222]">{stageLabel ?? 'Reading resume…'}</p>
                 <p className="m-0 text-[12.5px] text-[#6B7280]">
-                  Hybrid analysis may take longer on complex layouts. Draftly never invents missing facts — uncertain fields stay blank for you to confirm.
+                  Complex layouts can take a bit longer. Uncertain fields stay blank for you to confirm — Draftly does not invent missing facts.
                 </p>
               </div>
             </div>
@@ -563,13 +563,8 @@ export function ResumeWorkspace({
           {review.analysis ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[#F7F8FC] px-3 py-2">
               <p className="m-0 text-[12.5px] text-[#3F4554]">
-                {review.analysis.fieldsVerified} verified · {review.analysis.fieldsNeedsReview} need review · {review.analysis.fieldsMissing} ask you
-                {review.analysis.geminiUsed
-                  ? ' · Gemini checked'
-                  : review.analysis.openaiExtractUsed
-                    ? ' · OpenAI fallback'
-                    : ' · Internal parser'}
-                {review.analysis.openaiVerifyUsed ? ' · OpenAI verified conflicts' : ''}
+                {review.analysis.fieldsVerified} verified · {review.analysis.fieldsNeedsReview} need review ·{' '}
+                {review.analysis.fieldsMissing} ask you
               </p>
               <Button
                 size="small"
@@ -1102,7 +1097,11 @@ function FieldRow({
           Source: “{sourceText.length > 120 ? `${sourceText.slice(0, 117)}…` : sourceText}”
         </p>
       ) : null}
-      {method ? <p className="mb-0 mt-0.5 text-[11px] uppercase tracking-wide text-[#A3A8B3]">{method.replace(/_/g, ' ')}</p> : null}
+      {method && method !== 'user' ? (
+        <p className="mb-0 mt-0.5 text-[11px] text-[#A3A8B3]">
+          {method === 'ocr' ? 'Read from scanned page' : 'Matched to resume text'}
+        </p>
+      ) : null}
       {conflict ? <p className="mb-0 mt-1 text-[12.5px] text-[#B4410F]">Saved value: {current || 'Empty'}. Extracted value is kept for review.</p> : null}
       {match === 'duplicate' ? <p className="mb-0 mt-1 text-[12.5px] text-[#6B7280]">Already matches your profile.</p> : null}
       <div className="mt-2 flex flex-wrap gap-2">

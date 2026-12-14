@@ -106,8 +106,8 @@ async function readViaOcr(bytes: Uint8Array, mimeType: string, kind: ResumeKind)
   if (!ocrConfigured()) {
     throw new ResumeReadError(
       kind === 'image'
-        ? 'Image resumes need OCR. Add an AI provider key (Gemini or OpenAI), then retry.'
-        : 'This scanned PDF needs OCR. Add an AI provider key (Gemini preferred for PDFs), or upload a PNG/JPG of the page.',
+        ? 'This image resume needs text recognition. Check server AI configuration, then retry.'
+        : 'This scanned PDF needs text recognition. Check server AI configuration, or upload a clear PNG/JPG of the page.',
       'scanned',
     );
   }

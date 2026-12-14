@@ -602,13 +602,8 @@ export async function hybridExtractResume(options: {
         projects.length === 0 ? 'none' : projects.some((p) => p.needs_details) ? 'partial' : 'found',
       warnings: [
         ...(base.warnings ?? []),
-        ...(openaiExtractUsed
-          ? ['Gemini was unavailable; OpenAI extraction was used as fallback.']
-          : geminiUsed
-            ? []
-            : ['AI analysis was unavailable; internal deterministic parser results were kept.']),
-        ...(conflicts.length && !openaiVerifyUsed
-          ? ['Some fields conflicted between parsers and need your review.']
+        ...(conflicts.length
+          ? ['Some details looked uncertain on the resume. Please review the highlighted fields before confirming.']
           : []),
       ].filter(Boolean).slice(0, 20),
       source_lines: options.lines.slice(0, 400),
