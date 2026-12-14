@@ -331,10 +331,11 @@ export function ResumeWorkspace({
 
   const fileInput = (
     <input
+      id="draftly-resume-file"
       ref={input}
       type="file"
       accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-      className="hidden"
+      className="sr-only"
       aria-label="Resume file"
       data-testid="resume-input"
       onChange={(event) => {
@@ -382,17 +383,26 @@ export function ResumeWorkspace({
       <div className={`space-y-4 ${GeistSans.className}`}>
         {fileInput}
         <label
+          htmlFor="draftly-resume-file"
           onDragOver={(event) => {
             event.preventDefault();
             setDragging(true);
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-[16px] border-2 border-dashed px-6 py-14 text-center ${dragging ? 'border-[#2846F5] bg-[#ECEFFE]' : 'border-[#D4D8E2] bg-[#FFFcf8]'}`}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              input.current?.click();
+            }
+          }}
+          tabIndex={0}
+          className={`flex cursor-pointer flex-col items-center justify-center rounded-[16px] border-2 border-dashed px-6 py-14 text-center outline-none focus-visible:border-[#2846F5] focus-visible:ring-2 focus-visible:ring-[#2846F5]/40 ${dragging ? 'border-[#2846F5] bg-[#ECEFFE]' : 'border-[#D4D8E2] bg-[#FFFcf8]'}`}
         >
-          <UploadCloud size={28} className="text-[#2846F5]" />
+          <UploadCloud size={28} className="text-[#2846F5]" aria-hidden />
           <span className="mt-4 text-[20px] font-extrabold text-[#0F1222]">Drop your resume here</span>
           <span className="mt-1 text-[15px] text-[#6B7280]">PDF or DOCX up to 10 MB. You review everything before it is saved.</span>
+          <span className="mt-4 text-[14px] font-semibold text-[#2846F5]">Or click to choose a file</span>
         </label>
         {progress}
         {error && !stage ? <ErrorNotice title="Resume could not be uploaded" message={error} /> : null}

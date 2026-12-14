@@ -365,10 +365,11 @@ export function OnboardingFlow({
                     Upload your resume and we’ll fill in your profile. You can review everything before saving.
                   </p>
                   <input
+                    id="draftly-onboarding-resume-file"
                     ref={input}
                     type="file"
                     accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    className="hidden"
+                    className="sr-only"
                     aria-label="Resume file"
                     data-testid="resume-input"
                     onChange={(event) => {
@@ -377,28 +378,25 @@ export function OnboardingFlow({
                       if (file) void upload(file);
                     }}
                   />
-                  <div
+                  <label
+                    htmlFor="draftly-onboarding-resume-file"
                     onDragOver={(event) => {
                       event.preventDefault();
                       setDragging(true);
                     }}
                     onDragLeave={() => setDragging(false)}
                     onDrop={onDrop}
-                    className={`mt-6 rounded-[18px] border-2 border-dashed px-5 py-8 text-center ${
+                    className={`mt-6 block cursor-pointer rounded-[18px] border-2 border-dashed px-5 py-8 text-center outline-none focus-visible:ring-2 focus-visible:ring-[#2846F5]/40 ${
                       dragging ? 'border-[#2846F5] bg-[#EEF2FF]' : 'border-[#7C8CFF] bg-[#F4F6FF]'
                     }`}
                   >
                     <FolderArt />
                     <p className="mb-0 mt-2 text-[22px] font-extrabold">Drop your resume here</p>
-                    <button
-                      type="button"
-                      onClick={() => input.current?.click()}
-                      className="mt-4 inline-flex h-11 items-center rounded-[12px] bg-[#2846F5] px-5 text-[15px] font-semibold text-white hover:bg-[#1F3AE0]"
-                    >
+                    <span className="mt-4 inline-flex h-11 items-center rounded-[12px] bg-[#2846F5] px-5 text-[15px] font-semibold text-white hover:bg-[#1F3AE0]">
                       Choose file
-                    </button>
+                    </span>
                     <p className="mb-0 mt-2 text-[13.5px] text-[#6B7280]">PDF or DOCX</p>
-                  </div>
+                  </label>
                   <p className="mb-0 mt-3 flex items-center gap-2 text-[13.5px] text-[#6B7280]">
                     <ShieldCheck size={16} className="text-[#2846F5]" />
                     Only you can access your resume.
