@@ -1,0 +1,167 @@
+[
+  {
+    "id": "standard-single-column",
+    "layout": "standard",
+    "lines": [
+      "Jordan Lee",
+      "Senior Frontend Engineer",
+      "San Francisco, CA",
+      "jordan.lee@example.com",
+      "+1 (415) 555-0199",
+      "linkedin.com/in/jordanlee",
+      "github.com/jordanlee",
+      "SUMMARY",
+      "Frontend engineer with 8 years building accessible product interfaces for growth-stage companies.",
+      "EXPERIENCE",
+      "Senior Frontend Engineer, Northwind Apps, 2021 - Present",
+      "Led the redesign of the customer dashboard used by 40k weekly active users.",
+      "Frontend Engineer, Contoso Labs, 2018 - 2021",
+      "Shipped design system components in React and TypeScript.",
+      "PROJECTS",
+      "BirthFlow",
+      "Doula agency management SaaS using Next.js and Supabase.",
+      "EDUCATION",
+      "B.S. Computer Science, State Institute of Technology, 2014 - 2018",
+      "SKILLS",
+      "React, TypeScript, Next.js, Supabase, PostgreSQL"
+    ],
+    "expected": {
+      "fullName": "Jordan Lee",
+      "headline": "Senior Frontend Engineer",
+      "location": "San Francisco, CA",
+      "email": "jordan.lee@example.com",
+      "phone": "+1 (415) 555-0199",
+      "linkedin": "jordanlee",
+      "github": "jordanlee",
+      "companies": ["Northwind Apps", "Contoso Labs"],
+      "titles": ["Senior Frontend Engineer", "Frontend Engineer"],
+      "projects": ["BirthFlow"],
+      "projectTechnologies": ["Next.js", "Supabase"],
+      "schools": ["State Institute of Technology"],
+      "skills": ["React", "TypeScript", "Next.js", "Supabase", "PostgreSQL"]
+    }
+  },
+  {
+    "id": "multi-column-sidebar",
+    "layout": "multi-column",
+    "lines": [
+      "Alex Morgan",
+      "Contact",
+      "alex.morgan@example.com",
+      "Seattle, WA",
+      "Skills",
+      "React",
+      "TypeScript",
+      "Node.js",
+      "PostgreSQL",
+      "SUMMARY",
+      "Product-minded frontend engineer focused on reliable delivery.",
+      "EXPERIENCE",
+      "Senior Frontend Engineer, Northwind Apps, 2021 - Present",
+      "KEY PROJECTS & PRODUCTION PLATFORMS",
+      "BirthFlow",
+      "Doula agency management SaaS using Next.js and Supabase.",
+      "EDUCATION",
+      "B.Tech Computer Science, State Institute of Technology, 2014 - 2018"
+    ],
+    "expected": {
+      "fullName": "Alex Morgan",
+      "location": "Seattle, WA",
+      "email": "alex.morgan@example.com",
+      "companies": ["Northwind Apps"],
+      "titles": ["Senior Frontend Engineer"],
+      "projects": ["BirthFlow"],
+      "projectTechnologies": ["Next.js", "Supabase"],
+      "schools": ["State Institute of Technology"],
+      "skills": ["React", "TypeScript", "Node.js", "PostgreSQL"]
+    }
+  },
+  {
+    "id": "graphical-sparse-ocr",
+    "layout": "scanned",
+    "lines": [
+      "Priya Shah",
+      "Full Stack Developer",
+      "Bengaluru, India",
+      "priya.shah@example.com",
+      "Experience",
+      "Software Engineer, Brightleaf Softwares 2020 Present",
+      "Built billing workflows for clinic operations.",
+      "Projects",
+      "ClinicDesk",
+      "Scheduling platform with React and Firebase",
+      "Education",
+      "B.E. Information Technology, RV College of Engineering"
+    ],
+    "expected": {
+      "fullName": "Priya Shah",
+      "headline": "Full Stack Developer",
+      "location": "Bengaluru, India",
+      "email": "priya.shah@example.com",
+      "companies": ["Brightleaf Softwares"],
+      "titles": ["Software Engineer"],
+      "projects": ["ClinicDesk"],
+      "projectTechnologies": ["React", "Firebase"],
+      "schools": ["RV College of Engineering"]
+    }
+  },
+  {
+    "id": "table-unconventional",
+    "layout": "table",
+    "lines": [
+      "Sam Rivera | Product Designer | Austin, TX",
+      "sam.rivera@example.com | linkedin.com/in/samrivera",
+      "Role | Company | Dates",
+      "Product Designer | Contoso Labs | 2019 - 2024",
+      "Designed the onboarding flow for enterprise customers.",
+      "Projects",
+      "Market Ember — analytics dashboard in Figma and React",
+      "Education",
+      "BFA Interaction Design, Design State University"
+    ],
+    "expected": {
+      "fullName": "Sam Rivera",
+      "headline": "Product Designer",
+      "location": "Austin, TX",
+      "email": "sam.rivera@example.com",
+      "linkedin": "samrivera",
+      "companies": ["Contoso Labs"],
+      "titles": ["Product Designer"],
+      "projects": ["Market Ember"],
+      "schools": ["Design State University"]
+    }
+  },
+  {
+    "id": "blank-over-wrong-guard",
+    "layout": "unconventional",
+    "lines": [
+      "LOCATION",
+      "Email",
+      "Courses",
+      "Main Courses",
+      "Computer Networks",
+      "Operating Systems",
+      "Education",
+      "State University of Technology",
+      "B.Tech Computer Science",
+      "Skills",
+      "Java, Python"
+    ],
+    "expected": {
+      "fullName": null,
+      "headline": null,
+      "location": null,
+      "email": null,
+      "companies": [],
+      "titles": [],
+      "projects": [],
+      "schools": ["State University of Technology"],
+      "skills": ["Java", "Python"],
+      "mustNotContain": {
+        "fullName": ["State University", "Computer Networks", "Main Courses", "LOCATION"],
+        "location": ["Engineer", "Contoso", "Courses"],
+        "headline": ["Main Courses", "Education", "Skills"]
+      }
+    }
+  }
+]

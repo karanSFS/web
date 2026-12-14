@@ -3,7 +3,7 @@ import type { ResumeExtraction } from '@/lib/database.types';
 export type FieldConfidence = 'high' | 'medium' | 'low';
 
 const NAME_BLOCK_RE =
-  /\b(university|college|school|institute|academy|polytechnic|campus|faculty|department|courses?|curriculum|bachelor|master|diploma|phd|b\.?tech|m\.?tech|b\.?sc|m\.?sc|gpa|cgpa)\b/i;
+  /\b(university|college|school|institute|academy|polytechnic|campus|faculty|department|courses?|curriculum|bachelor|master|diploma|phd|b\.?tech|m\.?tech|b\.?sc|m\.?sc|gpa|cgpa|networks?|operating systems?|computer science|information technology|main courses?|location|email|phone|skills?|summary|objective|experience|education|projects?)\b/i;
 const HEADLINE_BLOCK_RE =
   /\b(main courses?|coursework|relevant courses?|education|skills?|technologies|projects?|experience|summary|objective|contact|portfolio)\b/i;
 const LOCATION_PROSE_RE =

@@ -49,12 +49,12 @@ function stepIndex(step: Step) {
 }
 
 function checkState(stage: string | null, key: (typeof CHECKS)[number]['key']) {
-  const order = ['uploading', 'reading', 'extracting', 'projects', 'review', 'ready', 'confirmed'];
+  const order = ['uploading', 'reading', 'extracting', 'gemini', 'projects', 'review', 'ready', 'confirmed'];
   const current = stage ? order.indexOf(stage) : 0;
   if (key === 'uploaded') return current >= 1 || stage === 'uploading' ? (current >= 1 ? 'done' : 'active') : 'todo';
   if (key === 'extracted') return current >= 3 ? 'done' : current >= 1 ? 'active' : 'todo';
-  if (key === 'projects') return current >= 4 ? 'done' : current >= 3 ? 'active' : 'todo';
-  return current >= 5 || stage === 'ready' ? 'done' : current >= 4 ? 'active' : 'todo';
+  if (key === 'projects') return current >= 5 ? 'done' : current >= 3 ? 'active' : 'todo';
+  return current >= 6 || stage === 'ready' ? 'done' : current >= 5 ? 'active' : 'todo';
 }
 
 function intendedDashboard() {

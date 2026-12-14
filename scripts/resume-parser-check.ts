@@ -1,4 +1,6 @@
 import { linesFromItems, parseResume, type PositionedText } from '../src/lib/resume-parser';
+import { hybridExtractResume } from '../src/lib/ai/resume-hybrid';
+import { buildReview } from '../src/lib/resume-review';
 
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
@@ -225,6 +227,48 @@ async function checkAttachedResume() {
 }
 
 await checkAttachedResume();
+
+{
+  const hybridLines = [
+    'Jordan Lee',
+    'Senior Frontend Engineer',
+    'San Francisco, CA',
+    'jordan.lee@example.com',
+    'EXPERIENCE',
+    'Senior Frontend Engineer, Northwind Apps, 2021 - Present',
+    'PROJECTS',
+    'BirthFlow',
+    'Doula agency management SaaS using Next.js and Supabase.',
+  ];
+  const deterministic = parseResume(hybridLines, 1);
+  const hybrid = await hybridExtractResume({
+    bytes: new TextEncoder().encode(hybridLines.join('\n')),
+    mimeType: 'text/plain',
+    deterministic,
+    lines: hybridLines,
+  });
+  assert(hybrid.extracted.fullName === 'Jordan Lee' || hybrid.extracted.fullName == null, 'Hybrid must not invent a different name');
+  assert(
+    !hybrid.extracted.fullName || hybrid.provenance.some((item) => item.key === 'full_name' && item.validation !== 'suggestion'),
+    'Provenance should classify personal fields',
+  );
+  assert(
+    !(hybrid.extracted.projects ?? []).some((project) => project.name === 'InventedProject'),
+    'Hybrid must never fabricate project names',
+  );
+  const review = buildReview(hybrid.extracted, null, [], [], [], {
+    kind: 'pdf',
+    hybrid: { provenance: hybrid.provenance, stages: hybrid.stages, metrics: hybrid.metrics },
+  });
+  assert(Array.isArray(review.provenance), 'Review should include provenance');
+  assert(review.personal[0]?.status === 'needs_review' || review.personal.some((field) => field.status === 'missing_details' || field.status === 'extracted'), 'Review personal fields should be statused');
+  const uncertainFirst = review.personal.findIndex((field) => field.status === 'needs_review' || field.status === 'missing_details');
+  const verifiedLater = review.personal.findIndex((field) => field.validation === 'verified');
+  if (uncertainFirst >= 0 && verifiedLater >= 0) {
+    assert(uncertainFirst < verifiedLater, 'Uncertain personal fields should sort before verified ones');
+  }
+  console.log('hybrid-merge-check-passed');
+}
 
 console.log(
   JSON.stringify({

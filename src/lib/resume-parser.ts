@@ -1037,6 +1037,8 @@ function usableHeadline(value: string | null | undefined): string | null {
   if (!trimmed || isContactLabel(trimmed) || isHeading(trimmed) || trimmed.includes('@')) return null;
   if (HEADLINE_BLOCK_RE.test(trimmed) && !JOB_WORD_RE.test(trimmed)) return null;
   if (NAME_BLOCK_RE.test(trimmed) && !JOB_WORD_RE.test(trimmed)) return null;
+  // Reject table rows / date-bearing experience lines masquerading as titles.
+  if (/[|]/.test(trimmed) || RANGE_RE.test(trimmed) || YEAR_RANGE_RE.test(trimmed)) return null;
   if (trimmed.length > 160) return null;
   return trimmed;
 }
@@ -1068,14 +1070,29 @@ export function cleanSummary(text: string | null | undefined): string | null {
   return cleaned.slice(0, 2000);
 }
 
+/** Expand early pipe-separated header rows into searchable fragments without dropping later lines. */
+function withPipeFragments(lines: string[]): Array<{ line: string; index: number }> {
+  const out: Array<{ line: string; index: number }> = [];
+  for (const [index, line] of lines.entries()) {
+    out.push({ line, index });
+    if (index < 8 && line.includes('|')) {
+      for (const part of line.split('|').map((piece) => piece.trim()).filter(Boolean)) {
+        out.push({ line: part, index });
+      }
+    }
+  }
+  return out;
+}
+
 function headerInfo(lines: string[], email?: string | null) {
   const contactish = (line: string) =>
     /@|https?:|www\.|linkedin|github|\bin\/[a-z0-9_-]+|\d{7,}/i.test(line) || line.length > 120 || isContactLabel(line);
   const emailIndex = email ? lines.findIndex((line) => line.toLowerCase().includes(email.toLowerCase())) : -1;
   const firstHeading = lines.findIndex((line) => isHeading(line));
+  const searchLines = withPipeFragments(lines);
   let blocked = false;
-  const named = lines
-    .map((line, index) => {
+  const named = searchLines
+    .map(({ line, index }) => {
       if (isHeading(line)) {
         blocked = /skill|competenc|tools|education|experience|project|summary|objective|award|certif/i.test(line);
       }
@@ -1100,20 +1117,23 @@ function headerInfo(lines: string[], email?: string | null) {
   });
   const chosen = named[0] ?? null;
   const nameIndex = chosen?.index ?? -1;
-  const nearby = nameIndex >= 0 ? lines.slice(nameIndex + 1, nameIndex + 6) : [];
+  const nearbyBase = nameIndex >= 0 ? lines.slice(nameIndex, nameIndex + 6) : lines.slice(0, 6);
+  const nearby = withPipeFragments(nearbyBase).map((item) => item.line);
   const headline =
     nearby.find((line) => usableHeadline(line) && !contactish(line) && (JOB_WORD_RE.test(line) || line.includes('·'))) ??
     lines.find((line) => usableHeadline(line) && !contactish(line) && JOB_WORD_RE.test(line) && line.length <= 120 && !line.includes(',')) ??
     null;
   const labeled = lines.find((line) => /^(?:location|address)\s*[:\-]/i.test(line));
   const labeledIndex = lines.findIndex((line) => /^location$/i.test(line.trim()));
-  const cityStateLine = lines.find(
-    (line) =>
-      /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(line.trim()) &&
-      !contactish(line) &&
-      line.length < 60 &&
-      usableLocation(line),
-  );
+  const cityStateLine = searchLines
+    .map((item) => item.line)
+    .find(
+      (line) =>
+        /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(line.trim()) &&
+        !contactish(line) &&
+        line.length < 60 &&
+        usableLocation(line),
+    );
   const location =
     usableLocation(cityStateLine ?? null) ??
     usableLocation(labeled ?? null) ??

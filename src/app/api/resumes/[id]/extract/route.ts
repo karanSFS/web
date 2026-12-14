@@ -1,4 +1,4 @@
-import { supplementExtraction } from '@/lib/ai/resume-extract';
+import { hybridExtractResume } from '@/lib/ai/resume-hybrid';
 import { enrichProjectsFromPages } from '@/lib/firecrawl';
 import { readResumeDocument, ResumeReadError } from '@/lib/resume-document';
 import { parseResume } from '@/lib/resume-parser';
@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -66,16 +66,40 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         'This file was read with OCR (image or scanned PDF). Please review every field carefully before confirming.',
       ];
     }
+
+    await stage('gemini');
+    const hybrid = await hybridExtractResume({
+      bytes,
+      mimeType: resume.mime_type || (document.kind === 'image' ? 'image/png' : 'application/pdf'),
+      deterministic: extracted,
+      lines: document.lines,
+      ocr: document.ocr,
+    });
+    extracted = hybrid.extracted;
+
     await stage('projects');
-    const refined = await supplementExtraction(extracted, document.lines);
-    extracted = refined.extracted;
-    if (refined.warning) extracted.warnings = [...(extracted.warnings ?? []), refined.warning];
     extracted = await enrichProjectsFromPages(extracted);
+
     await stage('review');
     const context = await loadReviewContext(supabase, user.id);
+    const reviewOptions = {
+      kind: document.kind,
+      hybrid: {
+        provenance: hybrid.provenance,
+        stages: hybrid.stages,
+        metrics: hybrid.metrics,
+      },
+    };
     let review;
     try {
-      review = buildReview(extracted, context.profile, context.experiences, context.education, context.projects, document.kind);
+      review = buildReview(
+        extracted,
+        context.profile,
+        context.experiences,
+        context.education,
+        context.projects,
+        reviewOptions,
+      );
     } catch {
       extracted.project_outcome = 'validation_failed';
       extracted.warnings = [...(extracted.warnings ?? []), 'Project validation failed. Review the extracted information.'];
@@ -85,7 +109,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         context.experiences,
         context.education,
         context.projects,
-        document.kind,
+        reviewOptions,
       );
       review.projectOutcome = 'validation_failed';
       review.projectMessage = 'Project validation failed. Records without a project name were left out.';
@@ -132,7 +156,11 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       resume_id: id,
       content_hash: contentHash,
       status: 'review',
-      summary: { projects: review.projects.length, outcome: review.projectOutcome },
+      summary: {
+        projects: review.projects.length,
+        outcome: review.projectOutcome,
+        hybrid: review.analysis ?? null,
+      },
     });
     await supabase
       .from('profiles')

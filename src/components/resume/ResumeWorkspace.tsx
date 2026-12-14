@@ -50,26 +50,29 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const STAGES = [
   { key: 'uploading', label: 'Uploading resume' },
   { key: 'reading', label: 'Reading document' },
-  { key: 'extracting', label: 'Extracting professional information' },
-  { key: 'projects', label: 'Identifying projects and skills' },
-  { key: 'review', label: 'Preparing information for review' },
+  { key: 'extracting', label: 'Deterministic extraction' },
+  { key: 'gemini', label: 'Gemini multimodal analysis' },
+  { key: 'projects', label: 'Verifying projects and skills' },
+  { key: 'review', label: 'Preparing trusted review' },
 ] as const;
 
 function formatSize(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function statusLabel(status: string) {
+function statusLabel(status: string, validation?: string | null) {
   if (status === 'confirmed') return 'Confirmed';
-  if (status === 'needs_review') return 'Needs review';
-  if (status === 'missing_details') return 'Not detected';
+  if (validation === 'verified' && status === 'extracted') return 'Verified';
+  if (status === 'needs_review' || validation === 'needs_review') return 'Needs review';
+  if (status === 'missing_details' || validation === 'missing') return 'Ask you';
+  if (validation === 'suggestion') return 'AI suggestion';
   return 'Extracted';
 }
 
-function statusTone(status: string): 'success' | 'orange' | 'blue' | 'muted' {
-  if (status === 'confirmed') return 'success';
-  if (status === 'needs_review') return 'orange';
-  if (status === 'missing_details') return 'blue';
+function statusTone(status: string, validation?: string | null): 'success' | 'orange' | 'blue' | 'muted' {
+  if (status === 'confirmed' || validation === 'verified') return 'success';
+  if (status === 'needs_review' || validation === 'needs_review') return 'orange';
+  if (status === 'missing_details' || validation === 'missing') return 'blue';
   return 'muted';
 }
 
@@ -404,7 +407,9 @@ export function ResumeWorkspace({
               <span className="draftly-loader-ring inline-block h-8 w-8 shrink-0 rounded-full" aria-hidden />
               <div className="min-w-0">
                 <p className="m-0 text-[14px] font-extrabold text-[#0F1222]">{stageLabel ?? 'Reading resume…'}</p>
-                <p className="m-0 text-[12.5px] text-[#6B7280]">This usually takes a few seconds. Keep this tab open.</p>
+                <p className="m-0 text-[12.5px] text-[#6B7280]">
+                  Hybrid analysis may take longer on complex layouts. Draftly never invents missing facts — uncertain fields stay blank for you to confirm.
+                </p>
               </div>
             </div>
           ) : null}
@@ -552,12 +557,53 @@ export function ResumeWorkspace({
       ) : (
         <div className="space-y-3">
           <p className="m-0 break-words text-[13.5px] text-[#6B7280]">{review.projectMessage}</p>
+          {review.analysis ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[#F7F8FC] px-3 py-2">
+              <p className="m-0 text-[12.5px] text-[#3F4554]">
+                {review.analysis.fieldsVerified} verified · {review.analysis.fieldsNeedsReview} need review · {review.analysis.fieldsMissing} ask you
+                {review.analysis.geminiUsed ? ' · Gemini checked' : ''}
+                {review.analysis.openaiVerifyUsed ? ' · OpenAI verified conflicts' : ''}
+              </p>
+              <Button
+                size="small"
+                onClick={() =>
+                  setReview((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          personal: prev.personal.map((field) =>
+                            field.validation === 'verified' && field.value
+                              ? { ...field, include: true, status: 'extracted' }
+                              : field,
+                          ),
+                          experiences: prev.experiences.map((row) =>
+                            row.status === 'extracted' ? { ...row, include: true } : row,
+                          ),
+                          education: prev.education.map((row) =>
+                            row.status === 'extracted' ? { ...row, include: true } : row,
+                          ),
+                          projects: prev.projects.map((row) =>
+                            row.status === 'extracted' ? { ...row, include: true } : row,
+                          ),
+                        }
+                      : prev,
+                  )
+                }
+              >
+                Include all verified
+              </Button>
+            </div>
+          ) : null}
           {review.warnings.map((warning) => (
             <p key={warning} className="m-0 text-[13px] text-[#B4410F]">
               {warning}
             </p>
           ))}
-          <Section title="Contact details" count={review.personal.filter((item) => item.value).length}>
+          <Section
+            title="Contact details"
+            count={review.personal.filter((item) => item.value).length}
+            hint="Uncertain fields are listed first. Select a field to highlight supporting resume text."
+          >
             <p className="sr-only">Personal information</p>
             {review.personal.map((item) => (
               <FieldRow
@@ -565,10 +611,13 @@ export function ResumeWorkspace({
                 label={item.label}
                 value={item.value}
                 status={active.confirmed_at ? 'confirmed' : item.status}
+                validation={item.validation}
+                method={item.method}
+                sourceText={item.sourceText}
                 match={item.match}
                 current={item.current}
                 editing={editing === item.key}
-                onSelect={() => selectSource(item.source ?? item.value)}
+                onSelect={() => selectSource(item.sourceText ?? item.source ?? item.value)}
                 onEdit={() => setEditing(item.key)}
                 onDone={() => setEditing(null)}
                 onChange={(value) =>
@@ -576,7 +625,11 @@ export function ResumeWorkspace({
                     prev
                       ? {
                           ...prev,
-                          personal: prev.personal.map((field) => (field.key === item.key ? { ...field, value, include: Boolean(value) } : field)),
+                          personal: prev.personal.map((field) =>
+                            field.key === item.key
+                              ? { ...field, value, include: Boolean(value), validation: value ? 'needs_review' : 'missing', method: 'user' }
+                              : field,
+                          ),
                         }
                       : prev,
                   )
@@ -605,12 +658,30 @@ export function ResumeWorkspace({
                 }
                 onRemove={() =>
                   setReview((prev) =>
-                    prev ? { ...prev, personal: prev.personal.map((field) => (field.key === item.key ? { ...field, include: false, value: null } : field)) } : prev,
+                    prev
+                      ? {
+                          ...prev,
+                          personal: prev.personal.map((field) =>
+                            field.key === item.key ? { ...field, include: false, value: null, validation: 'missing' } : field,
+                          ),
+                        }
+                      : prev,
                   )
                 }
               />
             ))}
           </Section>
+          {(review.suggestions?.length ?? 0) > 0 ? (
+            <Section title="AI suggestions (not facts)" count={review.suggestions!.length} hint="These are optional wording ideas — they are not copied from your resume as facts.">
+              {review.suggestions!.map((item) => (
+                <div key={`${item.key}-${item.value}`} className="rounded-[12px] border border-dashed border-[#D4D8E2] px-3 py-2">
+                  <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{item.label}</p>
+                  <p className="m-0 text-[14px] text-[#3F4554]">{item.value}</p>
+                  {item.reason ? <p className="mb-0 mt-1 text-[12px] text-[#9AA0AC]">{item.reason}</p> : null}
+                </div>
+              ))}
+            </Section>
+          ) : null}
           <Section title="Experience" count={review.experiences.length}>
             {review.experiences.map((item) => (
               <article key={item.id} className="rounded-[12px] border border-[#EEF0F3] p-3">
@@ -623,7 +694,9 @@ export function ResumeWorkspace({
                       {[item.start_label, item.is_current ? 'Present' : item.end_label].filter(Boolean).join(' – ') || 'Dates not listed'}
                     </p>
                   </button>
-                  <Chip tone={statusTone(active.confirmed_at ? 'confirmed' : item.status)}>{statusLabel(active.confirmed_at ? 'confirmed' : item.status)}</Chip>
+                  <Chip tone={statusTone(active.confirmed_at ? 'confirmed' : item.status)}>
+                    {statusLabel(active.confirmed_at ? 'confirmed' : item.status)}
+                  </Chip>
                 </div>
                 {item.match !== 'new' ? <p className="mb-0 mt-1 text-[12.5px] text-[#6B7280]">{item.match === 'conflict' ? `Conflict with saved record: ${item.current}` : item.match === 'duplicate' ? 'Already saved. Empty fields can be filled.' : 'Changed compared with the saved record.'}</p> : null}
                 <Input.TextArea
@@ -698,7 +771,9 @@ export function ResumeWorkspace({
                     <p className="m-0 text-[14px] font-bold">{[item.degree, item.school].filter(Boolean).join(', ')}</p>
                     <p className="m-0 text-[12.5px] text-[#6B7280]">{item.gpa ? `Score ${item.gpa}` : 'Score not listed'}</p>
                   </button>
-                  <Chip tone={statusTone(active.confirmed_at ? 'confirmed' : item.status)}>{statusLabel(active.confirmed_at ? 'confirmed' : item.status)}</Chip>
+                  <Chip tone={statusTone(active.confirmed_at ? 'confirmed' : item.status)}>
+                    {statusLabel(active.confirmed_at ? 'confirmed' : item.status)}
+                  </Chip>
                 </div>
                 <Input
                   className="mt-2"
@@ -928,7 +1003,7 @@ export function ResumeWorkspace({
   );
 }
 
-function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+function Section({ title, count, children, hint }: { title: string; count: number; children: ReactNode; hint?: string }) {
   const [open, setOpen] = useState(true);
   return (
     <div className="rounded-[14px] border border-[#E7E8EC]">
@@ -936,7 +1011,12 @@ function Section({ title, count, children }: { title: string; count: number; chi
         <span className="text-[14px] font-extrabold">{title}</span>
         <span className="text-[12.5px] font-semibold text-[#6B7280]">{count}</span>
       </button>
-      {open ? <div className="space-y-2 px-3 pb-3">{children}</div> : null}
+      {open ? (
+        <div className="space-y-2 px-3 pb-3">
+          {hint ? <p className="m-0 text-[12px] text-[#6B7280]">{hint}</p> : null}
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -945,6 +1025,9 @@ function FieldRow({
   label,
   value,
   status,
+  validation,
+  method,
+  sourceText,
   match,
   current,
   editing,
@@ -962,6 +1045,9 @@ function FieldRow({
   label: string;
   value: string | null;
   status: string;
+  validation?: string | null;
+  method?: string | null;
+  sourceText?: string | null;
   match: string;
   current?: string | null;
   editing: boolean;
@@ -977,7 +1063,11 @@ function FieldRow({
   onRemove: () => void;
 }) {
   return (
-    <div className="rounded-[12px] border border-[#EEF0F3] px-3 py-2">
+    <div
+      className={`rounded-[12px] border px-3 py-2 ${
+        validation === 'needs_review' || status === 'needs_review' ? 'border-[#F0C7A0] bg-[#FFF8F1]' : 'border-[#EEF0F3]'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <button type="button" className="cursor-pointer text-left" onClick={onSelect}>
           <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{label}</p>
@@ -987,7 +1077,7 @@ function FieldRow({
             </p>
           ) : null}
         </button>
-        <Chip tone={statusTone(status)}>{statusLabel(status)}</Chip>
+        <Chip tone={statusTone(status, validation)}>{statusLabel(status, validation)}</Chip>
       </div>
       {editing ? (
         <Input
@@ -1000,6 +1090,12 @@ function FieldRow({
           aria-label={label}
         />
       ) : null}
+      {sourceText && value ? (
+        <p className="mb-0 mt-1 text-[12px] text-[#6B7280]">
+          Source: “{sourceText.length > 120 ? `${sourceText.slice(0, 117)}…` : sourceText}”
+        </p>
+      ) : null}
+      {method ? <p className="mb-0 mt-0.5 text-[11px] uppercase tracking-wide text-[#A3A8B3]">{method.replace(/_/g, ' ')}</p> : null}
       {conflict ? <p className="mb-0 mt-1 text-[12.5px] text-[#B4410F]">Saved value: {current || 'Empty'}. Extracted value is kept for review.</p> : null}
       {match === 'duplicate' ? <p className="mb-0 mt-1 text-[12.5px] text-[#6B7280]">Already matches your profile.</p> : null}
       <div className="mt-2 flex flex-wrap gap-2">

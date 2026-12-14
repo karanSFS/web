@@ -9,6 +9,7 @@ import type {
 import { generatedName } from '@/lib/profile-quality';
 import { personalFieldStatus } from '@/lib/resume-confidence';
 import { separateProjectIdentity } from '@/lib/resume-parser';
+import type { FieldProvenance, HybridExtractResult } from '@/lib/ai/resume-hybrid';
 import { projectMessage, resumeReviewSchema, type ResumeReview, type ReviewField } from '@/lib/resume-schema';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -22,6 +23,13 @@ const clip = (value: string | null | undefined, max: number) => {
   return text.length > max ? text.slice(0, max) : text;
 };
 
+const REVIEW_PRIORITY: Record<string, number> = {
+  needs_review: 0,
+  missing_details: 1,
+  extracted: 2,
+  confirmed: 3,
+};
+
 function field(
   key: string,
   label: string,
@@ -29,6 +37,7 @@ function field(
   current: string | null | undefined,
   sourceLines?: string[],
   email?: string | null,
+  provenance?: FieldProvenance | null,
 ): ReviewField {
   const next = clip(value, 2000);
   const existing = clip(current, 2000);
@@ -39,14 +48,27 @@ function field(
   const confidenceStatus = personalFieldStatus(key, next, sourceLines, email);
   // If confidence says missing, blank the value so the UI never shows a weak guess.
   const safeValue = confidenceStatus === 'missing_details' && key !== 'email' && key !== 'phone' ? null : next;
-  const status =
-    match === 'conflict'
+
+  let validation: ReviewField['validation'] =
+    provenance?.validation ??
+    (match === 'conflict'
       ? 'needs_review'
       : !safeValue
-        ? 'missing_details'
+        ? 'missing'
         : confidenceStatus === 'needs_review'
           ? 'needs_review'
-          : 'extracted';
+          : 'verified');
+
+  if (match === 'conflict') validation = 'needs_review';
+  if (!safeValue) validation = 'missing';
+
+  const status: ReviewField['status'] =
+    match === 'conflict' || validation === 'needs_review'
+      ? 'needs_review'
+      : !safeValue || validation === 'missing'
+        ? 'missing_details'
+        : 'extracted';
+
   return {
     key,
     label,
@@ -56,9 +78,19 @@ function field(
     status,
     match,
     current: existing,
-    source: clip(safeValue, 400),
+    source: clip(provenance?.sourceText ?? safeValue, 400),
+    sourceText: clip(provenance?.sourceText ?? safeValue, 800),
+    page: provenance?.page ?? null,
+    method: provenance?.method,
+    validation,
+    confidence: provenance?.confidence ?? (status === 'extracted' ? 0.9 : status === 'needs_review' ? 0.55 : 0),
   };
 }
+
+export type BuildReviewOptions = {
+  kind?: 'pdf' | 'docx' | 'doc' | 'image';
+  hybrid?: Pick<HybridExtractResult, 'provenance' | 'stages' | 'metrics'> | null;
+};
 
 export function buildReview(
   extracted: ResumeExtraction,
@@ -66,15 +98,19 @@ export function buildReview(
   experiences: WorkExperience[],
   education: EducationEntry[],
   projects: Project[],
-  kind: 'pdf' | 'docx' | 'doc' | 'image' = 'pdf',
+  kindOrOptions: 'pdf' | 'docx' | 'doc' | 'image' | BuildReviewOptions = 'pdf',
 ): ResumeReview {
+  const options: BuildReviewOptions =
+    typeof kindOrOptions === 'string' ? { kind: kindOrOptions } : kindOrOptions;
+  const kind = options.kind ?? 'pdf';
+  const provenanceByKey = new Map((options.hybrid?.provenance ?? []).map((item) => [item.key, item]));
   const sourceLines = extracted.source_lines;
   const personal: ReviewField[] = [
-    field('full_name', 'Full name', extracted.fullName, profile?.full_name, sourceLines, extracted.email),
-    field('email', 'Email', extracted.email, profile?.email, sourceLines, extracted.email),
-    field('phone', 'Phone', extracted.phone, profile?.phone, sourceLines, extracted.email),
-    field('location', 'Location', extracted.location, profile?.location, sourceLines, extracted.email),
-    field('headline', 'Professional title', extracted.headline, profile?.headline, sourceLines, extracted.email),
+    field('full_name', 'Full name', extracted.fullName, profile?.full_name, sourceLines, extracted.email, provenanceByKey.get('full_name')),
+    field('email', 'Email', extracted.email, profile?.email, sourceLines, extracted.email, provenanceByKey.get('email')),
+    field('phone', 'Phone', extracted.phone, profile?.phone, sourceLines, extracted.email, provenanceByKey.get('phone')),
+    field('location', 'Location', extracted.location, profile?.location, sourceLines, extracted.email, provenanceByKey.get('location')),
+    field('headline', 'Professional title', extracted.headline, profile?.headline, sourceLines, extracted.email, provenanceByKey.get('headline')),
     field(
       'summary',
       'Professional summary',
@@ -86,12 +122,13 @@ export function buildReview(
       profile?.summary,
       sourceLines,
       extracted.email,
+      provenanceByKey.get('summary'),
     ),
-    field('linkedin_url', 'LinkedIn', extracted.links.linkedin, profile?.linkedin_url, sourceLines, extracted.email),
-    field('github_url', 'GitHub', extracted.links.github, profile?.github_url, sourceLines, extracted.email),
-    field('website_url', 'Website', extracted.links.website, profile?.website_url, sourceLines, extracted.email),
-    field('portfolio_url', 'Portfolio', extracted.portfolio_url, profile?.portfolio_url, sourceLines, extracted.email),
-  ];
+    field('linkedin_url', 'LinkedIn', extracted.links.linkedin, profile?.linkedin_url, sourceLines, extracted.email, provenanceByKey.get('linkedin_url')),
+    field('github_url', 'GitHub', extracted.links.github, profile?.github_url, sourceLines, extracted.email, provenanceByKey.get('github_url')),
+    field('website_url', 'Website', extracted.links.website, profile?.website_url, sourceLines, extracted.email, provenanceByKey.get('website_url')),
+    field('portfolio_url', 'Portfolio', extracted.portfolio_url, profile?.portfolio_url, sourceLines, extracted.email, provenanceByKey.get('portfolio_url')),
+  ].sort((a, b) => (REVIEW_PRIORITY[a.status] ?? 9) - (REVIEW_PRIORITY[b.status] ?? 9));
 
   const reviewExperiences = (extracted.experiences ?? []).map((item, index) => {
     const match = experiences.find((row) => norm(row.company) === norm(item.company) && norm(row.title) === norm(item.title));
@@ -187,6 +224,7 @@ export function buildReview(
 
   const outcome = extracted.project_outcome ?? (reviewProjects.length ? (reviewProjects.some((item) => item.needs_details) ? 'partial' : 'found') : 'none');
 
+  const hybrid = options.hybrid;
   const review: ResumeReview = {
     personal,
     experiences: reviewExperiences.filter((item) => item.company.trim() && item.title.trim()).slice(0, 20),
@@ -203,6 +241,27 @@ export function buildReview(
     sourceLines: (extracted.source_lines ?? []).map((line) => line.slice(0, 500)).slice(0, 400),
     kind,
     confirmed: false,
+    suggestions: [],
+    provenance: hybrid?.provenance?.map((item) => ({
+      key: item.key,
+      value: clip(item.value, 2000),
+      sourceText: clip(item.sourceText, 800),
+      page: item.page,
+      method: item.method,
+      validation: item.validation,
+      confidence: item.confidence,
+    })),
+    analysis: hybrid
+      ? {
+          stages: hybrid.stages.slice(0, 20),
+          geminiUsed: hybrid.metrics.geminiUsed,
+          openaiVerifyUsed: hybrid.metrics.openaiVerifyUsed,
+          conflictsResolved: hybrid.metrics.conflictsResolved,
+          fieldsVerified: hybrid.metrics.fieldsVerified,
+          fieldsNeedsReview: hybrid.metrics.fieldsNeedsReview,
+          fieldsMissing: hybrid.metrics.fieldsMissing,
+        }
+      : undefined,
   };
   return resumeReviewSchema.parse(review);
 }

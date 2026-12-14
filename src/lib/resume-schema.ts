@@ -72,6 +72,16 @@ export const reviewEducationSchema = z.object({
   source: z.string().max(800).nullable().optional(),
 });
 
+export const fieldValidationSchema = z.enum(['verified', 'needs_review', 'missing', 'suggestion']);
+export const extractionMethodSchema = z.enum([
+  'deterministic',
+  'gemini',
+  'openai_verify',
+  'merged',
+  'ocr',
+  'user',
+]);
+
 export const reviewFieldSchema = z.object({
   key: z.string().min(1).max(40),
   label: z.string().min(1).max(80),
@@ -82,6 +92,29 @@ export const reviewFieldSchema = z.object({
   match: z.enum(['new', 'duplicate', 'changed', 'conflict']),
   current: z.string().max(2000).nullable().optional(),
   source: z.string().max(400).nullable().optional(),
+  /** Supporting quote from the resume (may differ from display value). */
+  sourceText: z.string().max(800).nullable().optional(),
+  page: z.number().int().min(1).nullable().optional(),
+  method: extractionMethodSchema.optional(),
+  validation: fieldValidationSchema.optional(),
+  confidence: z.number().min(0).max(1).optional(),
+});
+
+export const reviewSuggestionSchema = z.object({
+  key: z.string().min(1).max(40),
+  label: z.string().min(1).max(80),
+  value: z.string().max(2000),
+  reason: z.string().max(300).optional(),
+});
+
+export const fieldProvenanceSchema = z.object({
+  key: z.string().min(1).max(40),
+  value: z.string().max(2000).nullable(),
+  sourceText: z.string().max(800).nullable(),
+  page: z.number().int().min(1).nullable(),
+  method: extractionMethodSchema,
+  validation: fieldValidationSchema,
+  confidence: z.number().min(0).max(1),
 });
 
 export const resumeReviewSchema = z.object({
@@ -100,6 +133,20 @@ export const resumeReviewSchema = z.object({
   sourceLines: z.array(z.string().max(500)).max(400).optional(),
   kind: z.enum(['pdf', 'docx', 'doc', 'image']).optional(),
   confirmed: z.boolean().optional(),
+  /** AI-generated suggestions kept separate from extracted facts. */
+  suggestions: z.array(reviewSuggestionSchema).max(20).optional(),
+  provenance: z.array(fieldProvenanceSchema).max(40).optional(),
+  analysis: z
+    .object({
+      stages: z.array(z.string().max(40)).max(20),
+      geminiUsed: z.boolean(),
+      openaiVerifyUsed: z.boolean(),
+      conflictsResolved: z.number().int().min(0),
+      fieldsVerified: z.number().int().min(0),
+      fieldsNeedsReview: z.number().int().min(0),
+      fieldsMissing: z.number().int().min(0),
+    })
+    .optional(),
 });
 
 export type ResumeReview = z.infer<typeof resumeReviewSchema>;
