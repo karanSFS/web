@@ -23,14 +23,22 @@ function compact(value: string): string {
 export function groundedInSource(source: string, value: string | null | undefined, minChars = 3): boolean {
   if (!value?.trim()) return false;
   const hay = norm(source);
-  const needle = norm(value).slice(0, 120);
-  if (needle.length < minChars) return false;
-  if (hay.includes(needle)) return true;
+  const candidates = [
+    value.trim(),
+    // Resumes often omit https:// — still treat the bare host/path as grounded.
+    value.replace(/^https?:\/\//i, '').replace(/^www\./i, '').trim(),
+  ].filter(Boolean);
   const compactHay = compact(source);
-  const compactNeedle = compact(value).slice(0, 80);
-  if (compactNeedle.length >= 6 && compactHay.includes(compactNeedle)) return true;
-  const words = needle.split(' ').filter((w) => w.length > 2);
-  if (words.length >= 2 && words.every((w) => hay.includes(w))) return true;
+
+  for (const candidate of candidates) {
+    const needle = norm(candidate).slice(0, 120);
+    if (needle.length < minChars) continue;
+    if (hay.includes(needle)) return true;
+    const compactNeedle = compact(candidate).slice(0, 80);
+    if (compactNeedle.length >= 6 && compactHay.includes(compactNeedle)) return true;
+    const words = needle.split(' ').filter((w) => w.length > 2);
+    if (words.length >= 2 && words.every((w) => hay.includes(w))) return true;
+  }
   return false;
 }
 

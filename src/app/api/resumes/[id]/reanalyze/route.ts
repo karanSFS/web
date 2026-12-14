@@ -47,7 +47,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       ocr: document.ocr,
     });
     extracted = hybrid.extracted;
-    extracted = await enrichProjectsFromPages(extracted);
+    const linkEnrichment = await enrichProjectsFromPages(extracted);
+    extracted = linkEnrichment.extracted;
 
     const context = await loadReviewContext(supabase, user.id);
     const review = buildReview(extracted, context.profile, context.experiences, context.education, context.projects, {
@@ -57,6 +58,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         stages: hybrid.stages,
         metrics: hybrid.metrics,
       },
+      suggestions: linkEnrichment.suggestions,
     });
     // Prefer keeping manually confirmed profile values — comparisons never auto-overwrite.
     const comparisons = compareCorrections(review, context.profile, context.experiences, context.education, context.projects);

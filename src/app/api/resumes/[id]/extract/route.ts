@@ -78,7 +78,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     extracted = hybrid.extracted;
 
     await stage('projects');
-    extracted = await enrichProjectsFromPages(extracted);
+    const linkEnrichment = await enrichProjectsFromPages(extracted);
+    extracted = linkEnrichment.extracted;
 
     await stage('review');
     const context = await loadReviewContext(supabase, user.id);
@@ -89,6 +90,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         stages: hybrid.stages,
         metrics: hybrid.metrics,
       },
+      suggestions: linkEnrichment.suggestions,
     };
     let review;
     try {

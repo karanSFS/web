@@ -227,6 +227,39 @@ async function checkAttachedResume() {
 }
 
 {
+  // Protocol-stripped profile links must survive hybrid grounding (https vs bare host).
+  const linkLines = [
+    'Karan Kumar',
+    'karanjangral60@gmail.com',
+    'LINKEDIN',
+    'linkedin.com/in/karan2001',
+    'GITHUB',
+    'github.com/karanSFS',
+    'MY PORTFOLIO',
+    'I am Karan',
+  ];
+  const linkParsed = parseResume(linkLines, 1);
+  assert(linkParsed.links.linkedin?.includes('karan2001'), `LinkedIn should parse, found ${linkParsed.links.linkedin}`);
+  assert(linkParsed.links.github?.includes('karanSFS'), `GitHub should parse, found ${linkParsed.links.github}`);
+  const linkHybrid = await hybridExtractResume({
+    bytes: new TextEncoder().encode(linkLines.join('\n')),
+    mimeType: 'text/plain',
+    deterministic: linkParsed,
+    lines: linkLines,
+  });
+  assert(
+    linkHybrid.extracted.links.linkedin?.includes('karan2001'),
+    `Hybrid must keep LinkedIn without https in source, found ${linkHybrid.extracted.links.linkedin}`,
+  );
+  assert(
+    linkHybrid.extracted.links.github?.includes('karanSFS'),
+    `Hybrid must keep GitHub without https in source, found ${linkHybrid.extracted.links.github}`,
+  );
+  assert(!linkHybrid.extracted.portfolio_url, 'Portfolio text "I am Karan" must not become a URL');
+  console.log('profile-links-hybrid-passed');
+}
+
+{
   // Open-source resume pattern: "Name Owner 2000+ stars" + github + "Goal: …"
   const openSource = parseResume(
     [

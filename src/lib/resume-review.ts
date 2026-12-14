@@ -90,6 +90,7 @@ function field(
 export type BuildReviewOptions = {
   kind?: 'pdf' | 'docx' | 'doc' | 'image';
   hybrid?: Pick<HybridExtractResult, 'provenance' | 'stages' | 'metrics'> | null;
+  suggestions?: Array<{ key: string; label: string; value: string; reason?: string }>;
 };
 
 export function buildReview(
@@ -241,7 +242,14 @@ export function buildReview(
     sourceLines: (extracted.source_lines ?? []).map((line) => line.slice(0, 500)).slice(0, 400),
     kind,
     confirmed: false,
-    suggestions: [],
+    suggestions: (options.suggestions ?? [])
+      .map((item) => ({
+        key: item.key.slice(0, 40),
+        label: item.label.slice(0, 80),
+        value: item.value.slice(0, 2000),
+        reason: item.reason?.slice(0, 300),
+      }))
+      .slice(0, 20),
     provenance: hybrid?.provenance?.map((item) => ({
       key: item.key,
       value: clip(item.value, 2000),

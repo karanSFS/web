@@ -52,7 +52,7 @@ const STAGES = [
   { key: 'reading', label: 'Reading document' },
   { key: 'extracting', label: 'Deterministic extraction' },
   { key: 'gemini', label: 'Cross-checking extracted details' },
-  { key: 'projects', label: 'Identifying projects and skills' },
+  { key: 'projects', label: 'Checking project and portfolio links' },
   { key: 'review', label: 'Preparing your review' },
 ] as const;
 

@@ -32,8 +32,8 @@ const before = (parsed.projects ?? []).map((project) => ({
   features: project.features ?? null,
 }));
 
-const enriched = await enrichProjectsFromPages(parsed);
-const after = enriched.projects ?? [];
+const enrichment = await enrichProjectsFromPages(parsed);
+const after = enrichment.extracted.projects ?? [];
 
 if (after.length !== before.length) throw new Error('Project count changed during page enrichment');
 for (const project of after) {

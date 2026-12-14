@@ -116,17 +116,26 @@ function clip(value: string | null | undefined, max: number): string | null {
 function findSourceSnippet(source: string, value: string | null | undefined): string | null {
   if (!value?.trim()) return null;
   const hay = source;
-  const needle = value.trim();
-  const idx = hay.toLowerCase().indexOf(needle.toLowerCase().slice(0, 80));
-  if (idx < 0) {
-    const words = needle.split(/\s+/).filter((w) => w.length > 3).slice(0, 4);
-    if (words.length >= 2) {
-      const first = hay.toLowerCase().indexOf(words[0]!.toLowerCase());
-      if (first >= 0) return hay.slice(Math.max(0, first - 20), Math.min(hay.length, first + 120)).trim();
+  const needles = [
+    value.trim(),
+    value.replace(/^https?:\/\//i, '').replace(/^www\./i, '').trim(),
+  ].filter(Boolean);
+  for (const needle of needles) {
+    const idx = hay.toLowerCase().indexOf(needle.toLowerCase().slice(0, 80));
+    if (idx >= 0) {
+      return hay.slice(Math.max(0, idx - 20), Math.min(hay.length, idx + Math.min(needle.length, 160) + 20)).trim();
     }
-    return null;
   }
-  return hay.slice(Math.max(0, idx - 20), Math.min(hay.length, idx + Math.min(needle.length, 160) + 20)).trim();
+  const words = value
+    .replace(/^https?:\/\//i, '')
+    .split(/[/\s]+/)
+    .filter((w) => w.length > 3)
+    .slice(0, 4);
+  if (words.length >= 1) {
+    const first = hay.toLowerCase().indexOf(words[0]!.toLowerCase());
+    if (first >= 0) return hay.slice(Math.max(0, first - 20), Math.min(hay.length, first + 120)).trim();
+  }
+  return null;
 }
 
 function acceptGrounded(source: string, value: string | null | undefined): string | null {
