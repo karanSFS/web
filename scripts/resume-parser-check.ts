@@ -226,6 +226,48 @@ async function checkAttachedResume() {
   console.log('attached-resume-passed');
 }
 
+{
+  // Open-source resume pattern: "Name Owner 2000+ stars" + github + "Goal: …"
+  const openSource = parseResume(
+    [
+      'Amila Welihinda',
+      'amilajack@example.com',
+      'Projects',
+      'falcon Owner 2000+ stars',
+      'github.com/falcon-client/falcon',
+      'Goal: An electron and react based cross-platform database client',
+      'Stack: ES6, ES7, Node, ESLint',
+      'popcorn-time-desktop Owner',
+      'github.com/amilajack/popcorn-time-desktop',
+      'Goal: A movie streaming client built on Electron',
+      'Fertona is a social ecommerce platform that connects buyers',
+      'with sellers. Sellers can create a store front and have users follow',
+      'them. Upon sellers publishing product updates, buyers who',
+      'follow the sellers will receive updates in their newsfeed.',
+    ],
+    1,
+  );
+  assert(!openSource.projects?.some((project) => /^goal$/i.test(project.name)), 'Goal must never be a project name');
+  assert(openSource.projects?.some((project) => project.name === 'falcon'), 'falcon project should be extracted');
+  assert(
+    openSource.projects?.find((project) => project.name === 'falcon')?.summary?.includes('electron and react'),
+    'Goal: text should become the falcon summary',
+  );
+  assert(
+    openSource.projects?.find((project) => project.name === 'falcon')?.github_url?.includes('falcon-client/falcon'),
+    'falcon github url should be kept',
+  );
+  assert(
+    openSource.projects?.some((project) => project.name === 'popcorn-time-desktop'),
+    'Owner noise should be stripped from project names',
+  );
+  assert(
+    !openSource.location || !/sellers|buyers|upon|them\./i.test(openSource.location),
+    `Location must not be prose, found ${openSource.location}`,
+  );
+  console.log('open-source-goal-label-passed');
+}
+
 await checkAttachedResume();
 
 {

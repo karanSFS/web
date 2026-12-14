@@ -683,17 +683,42 @@ function parseEducation(text: string): ResumeEducation[] {
   return out.slice(0, 12);
 }
 
+const PROJECT_FIELD_LABEL_RE =
+  /^(goal|stack|technologies|tech stack|tools|role|description|summary|features|highlights|outcome|result|responsibilities?|challenges?|solutions?)$/i;
+
 function looksLikeProjectName(line: string): boolean {
   const text = cleanBullet(line).replace(/:$/, '').trim();
   if (text.length < 2 || text.length > 70) return false;
   if (isHeading(text) || isProjectHeading(text)) return false;
-  if (/^(stack|technologies|tech|tools)\s*:/i.test(text)) return false;
+  if (PROJECT_FIELD_LABEL_RE.test(text)) return false;
+  if (/^(stack|technologies|tech|tools|goal)\s*:/i.test(text)) return false;
+  if (/^(frameworks?\s*\/\s*libraries|languages|concepts|owner)$/i.test(text)) return false;
   if (RANGE_RE.test(text) || YEAR_RANGE_RE.test(text)) return false;
   if (/@|https?:\/\//i.test(text) && text.split(' ').length > 3) return false;
+  if (/^\/?in\//i.test(text) || /\bpractices\b/i.test(text)) return false;
   const words = text.split(/\s+/);
   if (words.length > 8) return false;
   if (/[.!?]$/.test(text) && words.length > 4) return false;
   return /^[A-Za-z0-9]/.test(text);
+}
+
+/** Strip open-source resume noise: "falcon Owner 2000+ stars" → falcon */
+function normalizeProjectTitleLine(line: string): { name: string; role: string | null } {
+  let text = cleanBullet(line).trim();
+  text = text
+    .replace(/\b\d[\d,.]*\+?\s*(?:stars?|commits?)\b/gi, ' ')
+    .replace(/\b\d[\d,.]*[kKmM]?\+?\s*downloads?(?:\/month)?\b/gi, ' ')
+    .replace(/\bdownloads?\/month\b/gi, ' ');
+  let role: string | null = null;
+  const roleMatch = text.match(
+    /\b((?:owner|maintainer|contributor|creator)(?:\s*,\s*lead(?:\s+developer)?)?|lead(?:\s+developer)?)\b/i,
+  );
+  if (roleMatch) {
+    role = roleMatch[1]!.replace(/\s+/g, ' ').trim();
+    // Keep only text before the role — anything after is usually layout noise, not a company allowlist.
+    text = text.slice(0, roleMatch.index).trim();
+  }
+  return { name: text.replace(/\s+/g, ' ').trim(), role };
 }
 
 function technologiesFrom(text: string): string[] {
@@ -704,8 +729,12 @@ function technologiesFrom(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const piece of source.split(/,|\/|\band\b|\|/i)) {
-    const item = piece.replace(/[.;]+$/, '').trim();
+    const item = piece
+      .replace(/\bstack\s*:?\s*$/i, '')
+      .replace(/[.;:]+$/g, '')
+      .trim();
     if (item.length < 2 || item.length > 40 || item.split(' ').length > 4) continue;
+    if (/^(stack|technologies|tools)$/i.test(item)) continue;
     const key = item.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -741,8 +770,9 @@ export function separateProjectIdentity(name: string, existingUrl?: string | nul
 
 function domainOnlyLine(line: string): string | null {
   const text = cleanBullet(line).trim();
+  if (/^(?:https?:\/\/)?(?:www\.)?github\.com\//i.test(text)) return withProtocol(text);
   if (!looksLikeDomainName(text)) return null;
-  return urlFrom(text);
+  return urlFrom(text) ?? (looksLikeDomainName(text) ? withProtocol(text) : null);
 }
 
 function urlFrom(text: string): string | null {
@@ -759,6 +789,11 @@ function urlFrom(text: string): string | null {
   return null;
 }
 
+function isGithubOnlyLine(line: string): boolean {
+  const text = cleanBullet(line).trim();
+  return /^(?:https?:\/\/)?(?:www\.)?github\.com\/[A-Za-z0-9_.\-]+(?:\/[A-Za-z0-9_.\-]+)?\/?$/i.test(text);
+}
+
 function githubFrom(text: string): string | null {
   const match = text.match(/(?:https?:\/\/)?(?:www\.)?github\.com\/[^\s)]+/i)?.[0];
   return match ? withProtocol(match) : null;
@@ -770,42 +805,56 @@ function labeledValue(text: string, labels: string[]): string | null {
 }
 
 function descriptionFrom(name: string, body: string): string | null {
+  const labeled =
+    labeledValue(body, ['goal', 'description', 'summary', 'about']) ??
+    labeledValue(`${name}\n${body}`, ['goal', 'description', 'summary', 'about']);
+  if (labeled) return clip(labeled, 2000);
   let text = body.replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:\\-–—]?\\s*`, 'i'), '').trim();
-  text = text.replace(/(?:stack|technologies|tech stack)\s*[:\-]\s*[^\n]+/gi, ' ').replace(/\s+/g, ' ').trim();
+  text = text
+    .replace(/^(?:goal|description|summary)\s*[:\-]\s*/gim, ' ')
+    .replace(/(?:stack|technologies|tech stack)\s*[:\-]\s*[^\n]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const using = text.match(/^(.*?)\s+using\s+.+$/i);
   if (using?.[1] && technologiesFrom(text).length) text = using[1].trim();
   return clip(text, 2000);
 }
 
 function projectFromBlock(name: string, lines: string[], confidenceBase: number, pendingUrl?: string | null): ResumeProject | null {
-  const separated = separateProjectIdentity(name);
+  const normalized = normalizeProjectTitleLine(name);
+  const separated = separateProjectIdentity(normalized.name);
   const cleanName = clip(
     separated.name.replace(/:$/, '').replace(/\s+(?:independent project|personal project|academic project)$/i, ''),
     160,
   );
   if (!cleanName || cleanName.length < 2 || looksLikeDomainName(cleanName)) return null;
+  if (PROJECT_FIELD_LABEL_RE.test(cleanName)) return null;
+  if (/^(frameworks?\s*\/\s*libraries|languages|concepts|react|node|electron|owner)$/i.test(cleanName)) return null;
+  if (/^\/?in\//i.test(cleanName) || /\bpractices\b/i.test(cleanName) || /^and\b/i.test(cleanName)) return null;
   const body = lines.map((line) => cleanBullet(line) || line).join('\n');
-  const joined = `${name}\n${body}`;
+  const joined = `${cleanName}\n${body}`;
   const technologies = technologiesFrom(joined);
   const summary = descriptionFrom(cleanName, body || name)
     ?.replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/(?:https?:\/\/)?(?:www\.)?github\.com\/\S+/gi, ' ')
     .replace(/\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim() || null;
+  const github = githubFrom(joined) ?? (pendingUrl && /github\.com/i.test(pendingUrl) ? pendingUrl : null);
   const url =
     urlFrom(body) ??
     separated.url ??
-    pendingUrl ??
+    (pendingUrl && !/github\.com/i.test(pendingUrl) ? pendingUrl : null) ??
     (urlFrom(cleanName) && /\s/.test(cleanName) ? urlFrom(cleanName) : null);
   const partial = !summary || technologies.length === 0;
-  const confidence = Math.min(0.96, confidenceBase + (summary ? 0.12 : 0) + (technologies.length ? 0.1 : 0) + (url ? 0.06 : 0));
+  const confidence = Math.min(0.96, confidenceBase + (summary ? 0.12 : 0) + (technologies.length ? 0.1 : 0) + (url || github ? 0.06 : 0));
   return {
     name: cleanName,
-    role: labeledValue(joined, ['role', 'my role']),
+    role: normalized.role ?? labeledValue(joined, ['role', 'my role']),
     summary,
     technologies,
     url,
-    github_url: githubFrom(joined),
+    github_url: github,
     features: labeledValue(joined, ['features']),
     responsibilities: labeledValue(joined, ['responsibilities']),
     contributions: labeledValue(joined, ['contributions', 'contribution']),
@@ -821,38 +870,51 @@ function projectFromBlock(name: string, lines: string[], confidenceBase: number,
 
 function isProjectStart(line: string, next: string | undefined, inSection: boolean): { name: string; rest: string } | null {
   const text = cleanBullet(line);
-  if (/^(stack|technologies|tech stack)\s*:/i.test(text)) return null;
+  // "Goal: …" / "Stack: …" are field labels, never project titles.
+  if (/^(goal|stack|technologies|tech stack|tools|role|description|summary)\s*:/i.test(text)) return null;
+  if (isGithubOnlyLine(text) || looksLikeDomainName(text)) return null;
   const dashed = text.match(/^([A-Za-z0-9][A-Za-z0-9.&+'’/ ]{0,48}?)\s*[-–—:]\s+(.+)$/);
   if (dashed && looksLikeProjectName(dashed[1]) && !RANGE_RE.test(text) && !YEAR_RANGE_RE.test(text)) {
     const name = dashed[1].trim();
+    if (PROJECT_FIELD_LABEL_RE.test(name)) return null;
     if (/\bstack$/i.test(name) || /\b(skills?|tools|languages)\b/i.test(name) || name.includes(',')) return null;
     if (/^(sunfocus solutions production|independent project|personal project|production saas|production platform)/i.test(name)) return null;
     if (JOB_WORD_RE.test(dashed[2]) && (RANGE_RE.test(text) || YEAR_RANGE_RE.test(text))) return null;
     if (JOB_WORD_RE.test(name)) return null;
     if (!inSection && !/\bproject\b/i.test(text) && !urlFrom(text) && !/^(stack:)/i.test(next ?? '')) {
-      const followedByStack = Boolean(next && /^(stack|technologies)\s*:/i.test(next));
+      const followedByStack = Boolean(next && /^(stack|technologies|goal)\s*:/i.test(next));
       if (!followedByStack && !/\b(platform|saas|app|application|website|dashboard|system)\b/i.test(dashed[2])) return null;
     }
     return { name, rest: dashed[2].trim() };
   }
   if (!inSection) return null;
-  if (looksLikeDomainName(text) || /^(independent|personal|academic)\s+project\b/i.test(text)) return null;
-  if (!looksLikeProjectName(text)) return null;
-  const words = text.split(/\s+/);
-  if (words.length > 3 || text.includes(',')) return null;
-  if (/^(i am|state &|core |frontend|backend)/i.test(text)) return null;
-  if (/\b(production saas|production platform|independent project|personal project)\b/i.test(text)) return null;
+  if (/^(independent|personal|academic)\s+project\b/i.test(text)) return null;
+  const normalized = normalizeProjectTitleLine(text);
+  if (!looksLikeProjectName(normalized.name)) return null;
+  const words = normalized.name.split(/\s+/).filter(Boolean);
+  if (words.length > 4 || normalized.name.includes(',')) return null;
+  if (/^(i am|state &|core |frontend|backend)/i.test(normalized.name)) return null;
+  if (/\b(production saas|production platform|independent project|personal project)\b/i.test(normalized.name)) return null;
   const following = next ?? '';
-  const nextIsName = Boolean(following) && looksLikeProjectName(following) && following.split(/\s+/).length <= 4 && !following.includes(',');
+  const nextNormalized = normalizeProjectTitleLine(following).name;
+  const nextIsName =
+    Boolean(following) &&
+    !/^(goal|stack|technologies)\s*:/i.test(following) &&
+    looksLikeProjectName(nextNormalized) &&
+    nextNormalized.split(/\s+/).length <= 4 &&
+    !following.includes(',');
   const bodyLike =
     !following ||
     nextIsName ||
     following.length > 42 ||
-    /^(stack|technologies)\s*:/i.test(following) ||
+    /^(stack|technologies|goal)\s*:/i.test(following) ||
+    isGithubOnlyLine(following) ||
     isBullet(following) ||
-    Boolean(urlFrom(text));
+    Boolean(urlFrom(text)) ||
+    Boolean(githubFrom(text));
   if (!bodyLike) return null;
   if (RANGE_RE.test(following) || YEAR_RANGE_RE.test(following)) return null;
+  // Keep original title text so projectFromBlock can recover role (Owner, etc.).
   return { name: text.replace(/:$/, ''), rest: '' };
 }
 
@@ -871,14 +933,21 @@ export function parseProjects(text: string, inSection = true): ResumeProject[] {
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
-    const domain = domainOnlyLine(line);
-    if (domain) {
-      if (current && !current.pendingUrl && !urlFrom(current.lines.join('\n'))) current.pendingUrl = domain;
-      else pendingUrl = domain;
-      continue;
+    if (isGithubOnlyLine(line) || domainOnlyLine(line)) {
+      const link = githubFrom(line) ?? domainOnlyLine(line);
+      if (link) {
+        if (current) current.lines.push(line);
+        else pendingUrl = link;
+        continue;
+      }
     }
     if (/^(independent|personal|academic)\s+project\b/i.test(cleanBullet(line))) {
-      pendingUrl = urlFrom(line) ?? pendingUrl;
+      pendingUrl = urlFrom(line) ?? githubFrom(line) ?? pendingUrl;
+      continue;
+    }
+    // Field-label lines belong to the current project body, never start a new one.
+    if (/^(goal|stack|technologies|tech stack|tools)\s*:/i.test(cleanBullet(line))) {
+      if (current) current.lines.push(line);
       continue;
     }
     if (isHeading(line) && !isProjectHeading(line)) {
@@ -889,7 +958,7 @@ export function parseProjects(text: string, inSection = true): ResumeProject[] {
     const start = isProjectStart(line, lines[index + 1], inSection);
     if (start) {
       flush();
-      const lineUrl = urlFrom(line);
+      const lineUrl = urlFrom(line) ?? githubFrom(line);
       current = { name: start.name, lines: start.rest ? [start.rest] : [], pendingUrl: lineUrl ?? pendingUrl };
       pendingUrl = null;
       continue;
@@ -1046,13 +1115,21 @@ function usableHeadline(value: string | null | undefined): string | null {
 function usableLocation(value: string | null | undefined): string | null {
   const trimmed = value?.replace(/^(?:location|address)\s*[:\-]?\s*/i, '').trim() ?? '';
   if (!trimmed || isContactLabel(trimmed) || isHeading(trimmed) || trimmed.includes('@') || /\d{6,}/.test(trimmed)) return null;
-  if (trimmed.length > 80) return null;
-  if (/[.!?]$/.test(trimmed)) return null;
+  if (trimmed.length > 60) return null;
+  if (/[.!?]/.test(trimmed.replace(/\bSt\.?\b/gi, 'St'))) return null;
   if (LOCATION_PROSE_RE.test(trimmed)) return null;
+  if (/\b(them|upon|who|sellers?|buyers?|users?|follow|publishing|updates?|which|that|have|been|will|receive|newsfeed|platform|application)\b/i.test(trimmed)) {
+    return null;
+  }
   if (NAME_BLOCK_RE.test(trimmed) || HEADLINE_BLOCK_RE.test(trimmed)) return null;
   if (JOB_WORD_RE.test(trimmed)) return null;
   const cityState = /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(trimmed);
-  if (!cityState && (trimmed.includes(',') || trimmed.split(/\s+/).length > 5)) return null;
+  if (cityState) {
+    const [left, right] = trimmed.split(',').map((part) => part.trim());
+    if ((left?.split(/\s+/).length ?? 9) > 3 || (right?.split(/\s+/).length ?? 9) > 3) return null;
+  } else if (trimmed.includes(',') || trimmed.split(/\s+/).length > 4) {
+    return null;
+  }
   return trimmed;
 }
 

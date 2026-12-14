@@ -78,13 +78,22 @@ export function scoreHeadline(value: string | null | undefined, source: string):
 
 export function scoreLocation(value: string | null | undefined, source: string): FieldConfidence | null {
   const trimmed = value?.replace(/^(?:location|address)\s*[:\-]?\s*/i, '').trim() ?? '';
-  if (!trimmed || trimmed.length > 80) return null;
-  if (/[.!?]$/.test(trimmed) || LOCATION_PROSE_RE.test(trimmed)) return null;
+  if (!trimmed || trimmed.length > 60) return null;
+  // Sentence fragments / resume prose must never become a location (even if grounded).
+  if (/[.!?]/.test(trimmed.replace(/\bSt\.?\b/gi, 'St')) || LOCATION_PROSE_RE.test(trimmed)) return null;
+  if (/\b(them|upon|who|sellers?|buyers?|users?|follow|publishing|updates?|which|that|have|been|will|receive|newsfeed|platform|application)\b/i.test(trimmed)) {
+    return null;
+  }
   if (NAME_BLOCK_RE.test(trimmed) || HEADLINE_BLOCK_RE.test(trimmed)) return null;
   // "Engineer, Contoso" looks like City, State — reject role/company pairs.
   if (JOB_WORD_RE.test(trimmed)) return null;
   const cityState = /^[\p{L} .'-]+,\s*[\p{L} .'-]+$/u.test(trimmed);
-  if (!cityState && trimmed.split(/\s+/).length > 4) return null;
+  if (cityState) {
+    const [left, right] = trimmed.split(',').map((part) => part.trim());
+    if ((left?.split(/\s+/).length ?? 9) > 3 || (right?.split(/\s+/).length ?? 9) > 3) return null;
+  } else if (trimmed.split(/\s+/).length > 4) {
+    return null;
+  }
   if (!groundedInSource(source, trimmed)) return null;
   return cityState ? 'high' : 'medium';
 }
