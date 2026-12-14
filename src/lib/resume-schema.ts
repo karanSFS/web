@@ -76,6 +76,7 @@ export const fieldValidationSchema = z.enum(['verified', 'needs_review', 'missin
 export const extractionMethodSchema = z.enum([
   'deterministic',
   'gemini',
+  'openai',
   'openai_verify',
   'merged',
   'ocr',
@@ -140,6 +141,7 @@ export const resumeReviewSchema = z.object({
     .object({
       stages: z.array(z.string().max(40)).max(20),
       geminiUsed: z.boolean(),
+      openaiExtractUsed: z.boolean().optional(),
       openaiVerifyUsed: z.boolean(),
       conflictsResolved: z.number().int().min(0),
       fieldsVerified: z.number().int().min(0),

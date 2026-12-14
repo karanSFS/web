@@ -51,7 +51,7 @@ const STAGES = [
   { key: 'uploading', label: 'Uploading resume' },
   { key: 'reading', label: 'Reading document' },
   { key: 'extracting', label: 'Deterministic extraction' },
-  { key: 'gemini', label: 'Gemini multimodal analysis' },
+  { key: 'gemini', label: 'AI analysis (Gemini → OpenAI fallback)' },
   { key: 'projects', label: 'Verifying projects and skills' },
   { key: 'review', label: 'Preparing trusted review' },
 ] as const;
@@ -564,7 +564,11 @@ export function ResumeWorkspace({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[#F7F8FC] px-3 py-2">
               <p className="m-0 text-[12.5px] text-[#3F4554]">
                 {review.analysis.fieldsVerified} verified · {review.analysis.fieldsNeedsReview} need review · {review.analysis.fieldsMissing} ask you
-                {review.analysis.geminiUsed ? ' · Gemini checked' : ''}
+                {review.analysis.geminiUsed
+                  ? ' · Gemini checked'
+                  : review.analysis.openaiExtractUsed
+                    ? ' · OpenAI fallback'
+                    : ' · Internal parser'}
                 {review.analysis.openaiVerifyUsed ? ' · OpenAI verified conflicts' : ''}
               </p>
               <Button

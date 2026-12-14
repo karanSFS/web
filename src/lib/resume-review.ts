@@ -255,6 +255,7 @@ export function buildReview(
       ? {
           stages: hybrid.stages.slice(0, 20),
           geminiUsed: hybrid.metrics.geminiUsed,
+          openaiExtractUsed: hybrid.metrics.openaiExtractUsed,
           openaiVerifyUsed: hybrid.metrics.openaiVerifyUsed,
           conflictsResolved: hybrid.metrics.conflictsResolved,
           fieldsVerified: hybrid.metrics.fieldsVerified,

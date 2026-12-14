@@ -8,7 +8,7 @@ import { groundedInSource, sanitizeExtraction } from '../resume-confidence';
 import { z } from 'zod';
 
 export type FieldValidation = 'verified' | 'needs_review' | 'missing' | 'suggestion';
-export type ExtractionMethod = 'deterministic' | 'gemini' | 'openai_verify' | 'merged' | 'ocr';
+export type ExtractionMethod = 'deterministic' | 'gemini' | 'openai' | 'openai_verify' | 'merged' | 'ocr';
 
 export type FieldProvenance = {
   key: string;
@@ -27,6 +27,7 @@ export type HybridExtractResult = {
   warning: string | null;
   metrics: {
     geminiUsed: boolean;
+    openaiExtractUsed: boolean;
     openaiVerifyUsed: boolean;
     conflictsResolved: number;
     fieldsVerified: number;
@@ -149,6 +150,16 @@ function canInlineDocument(mimeType: string): boolean {
   );
 }
 
+const EXTRACT_PROMPT = `You are extracting structured facts from a resume. Use ONLY content present in the document.
+Return JSON with keys: personal, experiences, education, projects, skills, certifications, languages.
+personal: fullName, headline, location, summary, email, phone, linkedin, github, website, portfolio.
+experiences: company, title, location, start_label, end_label, is_current, description, highlights, source (short quote).
+education: school, degree, field_of_study, gpa, start_label, end_label, source.
+projects: name, summary, technologies, url, github_url, source.
+Use null when unsure. Never invent employers, dates, metrics, or skills.
+Prefer null over a guess. fullName must be a person, never a school.
+"Goal:" / "Stack:" are field labels inside a project, never project names.`;
+
 async function geminiDocumentExtract(
   bytes: Uint8Array,
   mimeType: string,
@@ -157,14 +168,7 @@ async function geminiDocumentExtract(
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
   const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
-  const prompt = `You are extracting structured facts from a resume. Use ONLY content present in the document.
-Return JSON with keys: personal, experiences, education, projects, skills, certifications, languages.
-personal: fullName, headline, location, summary, email, phone, linkedin, github, website, portfolio.
-experiences: company, title, location, start_label, end_label, is_current, description, highlights, source (short quote).
-education: school, degree, field_of_study, gpa, start_label, end_label, source.
-projects: name, summary, technologies, url, github_url, source.
-Use null when unsure. Never invent employers, dates, metrics, or skills.
-Prefer null over a guess. fullName must be a person, never a school.
+  const prompt = `${EXTRACT_PROMPT}
 
 Plain-text fallback of the document (may be incomplete for scanned or multi-column layouts):
 ${sourceText.slice(0, 14000)}`;
@@ -195,6 +199,46 @@ ${sourceText.slice(0, 14000)}`;
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
   const raw = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n').trim();
+  if (!raw) return null;
+  try {
+    const parsed = geminiDocSchema.safeParse(JSON.parse(raw.replace(/^```json\s*|\s*```$/g, '')));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function openaiDocumentExtract(sourceText: string): Promise<z.infer<typeof geminiDocSchema> | null> {
+  const key = process.env.OPENAI_API_KEY?.trim();
+  if (!key) return null;
+  const model = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      max_tokens: 8192,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content: EXTRACT_PROMPT,
+        },
+        {
+          role: 'user',
+          content: `Resume text:\n${sourceText.slice(0, 14000)}`,
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(55000),
+  });
+  if (!response.ok) return null;
+  const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const raw = body.choices?.[0]?.message?.content?.trim();
   if (!raw) return null;
   try {
     const parsed = geminiDocSchema.safeParse(JSON.parse(raw.replace(/^```json\s*|\s*```$/g, '')));
@@ -251,30 +295,24 @@ async function openaiVerifyConflicts(
 function mergePersonalField(
   key: string,
   deterministic: string | null | undefined,
-  gemini: string | null | undefined,
+  aiValue: string | null | undefined,
   source: string,
   conflicts: Array<{ key: string; a: string | null; b: string | null }>,
+  aiMethod: 'gemini' | 'openai' = 'gemini',
 ): { value: string | null; method: ExtractionMethod; provisional: FieldValidation } {
   const a = acceptGrounded(source, deterministic);
-  const b = acceptGrounded(source, gemini);
+  const b = acceptGrounded(source, aiValue);
   if (a && b && norm(a) === norm(b)) {
     return { value: a, method: 'merged', provisional: 'verified' };
   }
   if (a && !b) return { value: a, method: 'deterministic', provisional: 'verified' };
-  // Gemini-only personal values stay needs_review and still must pass sanitizeExtraction.
-  // Prefer blank over an unverified AI mapping when models disagree with nothing deterministic.
+  // AI-only values stay needs_review and still must pass sanitizeExtraction.
   if (!a && b) {
-    // Contact identifiers that are clearly grounded can be accepted for review.
-    const contactLike = key === 'email' || key === 'phone' || key.endsWith('_url');
-    return {
-      value: b,
-      method: 'gemini',
-      provisional: contactLike ? 'needs_review' : 'needs_review',
-    };
+    return { value: b, method: aiMethod, provisional: 'needs_review' };
   }
   if (a && b && norm(a) !== norm(b)) {
     conflicts.push({ key, a, b });
-    // Keep deterministic until OpenAI can verify — never switch solely because Gemini differs.
+    // Keep deterministic until OpenAI can verify — never switch solely because AI differs.
     return { value: a, method: 'deterministic', provisional: 'needs_review' };
   }
   return { value: null, method: 'merged', provisional: 'missing' };
@@ -368,8 +406,11 @@ function mergeProjects(
 }
 
 /**
- * Hybrid resume extraction:
- * deterministic parse + Gemini multimodal + OpenAI conflict verification.
+ * Hybrid resume extraction fallback chain:
+ * 1) deterministic parser (always)
+ * 2) Gemini multimodal
+ * 3) OpenAI extract if Gemini fails
+ * 4) OpenAI conflict verification when parsers disagree
  * Values must be grounded in resume text — AI agreement alone is never enough.
  */
 export async function hybridExtractResume(options: {
@@ -386,28 +427,40 @@ export async function hybridExtractResume(options: {
   const provenance: FieldProvenance[] = [];
 
   let geminiUsed = false;
+  let openaiExtractUsed = false;
   let openaiVerifyUsed = false;
-  let gemini: z.infer<typeof geminiDocSchema> | null = null;
+  let aiDoc: z.infer<typeof geminiDocSchema> | null = null;
+  let aiMethod: 'gemini' | 'openai' = 'gemini';
 
   if (process.env.GEMINI_API_KEY?.trim()) {
     stages.push('gemini_multimodal');
-    gemini = await geminiDocumentExtract(options.bytes, options.mimeType, source);
-    geminiUsed = Boolean(gemini);
+    aiDoc = await geminiDocumentExtract(options.bytes, options.mimeType, source);
+    geminiUsed = Boolean(aiDoc);
   }
 
-  const personal = gemini?.personal;
-  const nameMerge = mergePersonalField('full_name', base.fullName, personal?.fullName, source, conflicts);
-  const headlineMerge = mergePersonalField('headline', base.headline, personal?.headline, source, conflicts);
-  const locationMerge = mergePersonalField('location', base.location, personal?.location, source, conflicts);
-  const summaryMerge = mergePersonalField('summary', base.summary, personal?.summary, source, conflicts);
-  const emailMerge = mergePersonalField('email', base.email, personal?.email, source, conflicts);
-  const phoneMerge = mergePersonalField('phone', base.phone, personal?.phone, source, conflicts);
+  if (!aiDoc && process.env.OPENAI_API_KEY?.trim()) {
+    stages.push('openai_extract_fallback');
+    aiDoc = await openaiDocumentExtract(source);
+    openaiExtractUsed = Boolean(aiDoc);
+    if (aiDoc) aiMethod = 'openai';
+  }
+
+  if (!aiDoc) stages.push('deterministic_only');
+
+  const personal = aiDoc?.personal;
+  const nameMerge = mergePersonalField('full_name', base.fullName, personal?.fullName, source, conflicts, aiMethod);
+  const headlineMerge = mergePersonalField('headline', base.headline, personal?.headline, source, conflicts, aiMethod);
+  const locationMerge = mergePersonalField('location', base.location, personal?.location, source, conflicts, aiMethod);
+  const summaryMerge = mergePersonalField('summary', base.summary, personal?.summary, source, conflicts, aiMethod);
+  const emailMerge = mergePersonalField('email', base.email, personal?.email, source, conflicts, aiMethod);
+  const phoneMerge = mergePersonalField('phone', base.phone, personal?.phone, source, conflicts, aiMethod);
   const linkedinMerge = mergePersonalField(
     'linkedin_url',
     base.links.linkedin,
     personal?.linkedin ? withProtocol(personal.linkedin) : null,
     source,
     conflicts,
+    aiMethod,
   );
   const githubMerge = mergePersonalField(
     'github_url',
@@ -415,6 +468,7 @@ export async function hybridExtractResume(options: {
     personal?.github ? withProtocol(personal.github) : null,
     source,
     conflicts,
+    aiMethod,
   );
   const websiteMerge = mergePersonalField(
     'website_url',
@@ -422,6 +476,7 @@ export async function hybridExtractResume(options: {
     personal?.website ? withProtocol(personal.website) : null,
     source,
     conflicts,
+    aiMethod,
   );
   const portfolioMerge = mergePersonalField(
     'portfolio_url',
@@ -429,6 +484,7 @@ export async function hybridExtractResume(options: {
     personal?.portfolio ? withProtocol(personal.portfolio) : null,
     source,
     conflicts,
+    aiMethod,
   );
 
   const mergedFields: Record<string, { value: string | null; method: ExtractionMethod; provisional: FieldValidation }> = {
@@ -483,25 +539,25 @@ export async function hybridExtractResume(options: {
     }
   }
 
-  const experiences = mergeExperiences(base.experiences ?? [], gemini?.experiences, source);
-  const education = mergeEducation(base.education ?? [], gemini?.education, source);
-  const projects = mergeProjects(base.projects ?? [], gemini?.projects, source);
+  const experiences = mergeExperiences(base.experiences ?? [], aiDoc?.experiences, source);
+  const education = mergeEducation(base.education ?? [], aiDoc?.education, source);
+  const projects = mergeProjects(base.projects ?? [], aiDoc?.projects, source);
   const skills = [
     ...new Set([
       ...(base.skills ?? []),
-      ...(gemini?.skills ?? []).filter((skill) => groundedInSource(source, skill)),
+      ...(aiDoc?.skills ?? []).filter((skill) => groundedInSource(source, skill)),
     ]),
   ].slice(0, 60);
   const certifications = [
     ...new Set([
       ...(base.certifications ?? []),
-      ...(gemini?.certifications ?? []).filter((item) => groundedInSource(source, item)),
+      ...(aiDoc?.certifications ?? []).filter((item) => groundedInSource(source, item)),
     ]),
   ].slice(0, 20);
   const languages = [
     ...new Set([
       ...(base.languages ?? []),
-      ...(gemini?.languages ?? []).filter((item) => groundedInSource(source, item)),
+      ...(aiDoc?.languages ?? []).filter((item) => groundedInSource(source, item)),
     ]),
   ].slice(0, 20);
 
@@ -546,7 +602,11 @@ export async function hybridExtractResume(options: {
         projects.length === 0 ? 'none' : projects.some((p) => p.needs_details) ? 'partial' : 'found',
       warnings: [
         ...(base.warnings ?? []),
-        ...(geminiUsed ? [] : ['Gemini multimodal analysis was unavailable; deterministic results were kept.']),
+        ...(openaiExtractUsed
+          ? ['Gemini was unavailable; OpenAI extraction was used as fallback.']
+          : geminiUsed
+            ? []
+            : ['AI analysis was unavailable; internal deterministic parser results were kept.']),
         ...(conflicts.length && !openaiVerifyUsed
           ? ['Some fields conflicted between parsers and need your review.']
           : []),
@@ -604,6 +664,7 @@ export async function hybridExtractResume(options: {
     warning: null,
     metrics: {
       geminiUsed,
+      openaiExtractUsed,
       openaiVerifyUsed,
       conflictsResolved,
       fieldsVerified,
