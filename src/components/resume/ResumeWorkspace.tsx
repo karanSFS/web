@@ -424,7 +424,7 @@ export function ResumeWorkspace({
           Replace
         </Button>
       </div>
-      <div ref={previewBox} className="h-[640px] overflow-auto bg-[#F7F5F2] p-3">
+      <div ref={previewBox} className="h-[640px] overflow-auto bg-[#F7F5F2] p-3 [scrollbar-gutter:stable]">
         {active.file_name.toLowerCase().endsWith('.docx') ? (
           <div className="whitespace-pre-wrap rounded-[12px] bg-white p-4 text-[13.5px] leading-relaxed text-[#3F4554]">
             {(review?.sourceLines ?? []).map((line, index) => (

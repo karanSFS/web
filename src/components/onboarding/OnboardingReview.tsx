@@ -106,7 +106,7 @@ export function OnboardingReview({
           <Maximize2 size={14} />
         </button>
       </div>
-      <div ref={previewBox} className="h-[640px] overflow-auto bg-[#F7F8FB] p-3">
+      <div ref={previewBox} className="h-[640px] overflow-auto bg-[#F7F8FB] p-3 [scrollbar-gutter:stable]">
         {resume.file_name.toLowerCase().endsWith('.docx') ? (
           <article className="min-h-full rounded-[8px] bg-white px-6 py-5 shadow-sm">
             <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{resume.file_name}</p>
