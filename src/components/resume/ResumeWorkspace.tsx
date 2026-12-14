@@ -7,6 +7,14 @@ import { ResumeReanalyze } from '@/components/resume/ResumeReanalyze';
 import { PdfPreview } from '@/components/resume/PdfPreview';
 import { Chip } from '@/components/ui/primitives';
 import type { Resume } from '@/lib/database.types';
+import {
+  detectResumeKind,
+  extensionForKind,
+  isAllowedResumeFile,
+  mimeForKind,
+  RESUME_ACCEPT,
+  RESUME_ACCEPT_LABEL,
+} from '@/lib/resume-formats';
 import { resumeReviewSchema, type ResumeReview, type ReviewField } from '@/lib/resume-schema';
 import { createClient } from '@/lib/supabase/client';
 import { App, Button, Input, Popconfirm } from 'antd';
@@ -228,24 +236,24 @@ export function ResumeWorkspace({
 
   async function upload(file: File) {
     setError(null);
-    const name = file.name.toLowerCase();
-    const pdf = file.type === 'application/pdf' || name.endsWith('.pdf');
-    const docx = name.endsWith('.docx') || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    if (!pdf && !docx) {
-      setError('Upload a PDF or DOCX resume.');
+    if (!isAllowedResumeFile(file)) {
+      setError('Upload a PDF, DOC, DOCX, PNG, JPG, or WEBP resume.');
       return;
     }
     if (file.size > MAX_BYTES) {
       setError('Choose a file under 10 MB.');
       return;
     }
+    const kind = detectResumeKind(file.name, file.type);
+    if (!kind) {
+      setError('Upload a PDF, DOC, DOCX, PNG, JPG, or WEBP resume.');
+      return;
+    }
     const supabase = createClient();
-    const ext = docx ? 'docx' : 'pdf';
+    const ext = extensionForKind(kind, file.name);
     const path = `${userId}/${crypto.randomUUID()}.${ext}`;
     setStage('uploading');
-    const contentType = docx
-      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-      : 'application/pdf';
+    const contentType = mimeForKind(kind, file.name);
     const stored = await supabase.storage.from('resumes').upload(path, file, { contentType });
     if (stored.error) {
       setStage('failed');
@@ -361,7 +369,7 @@ export function ResumeWorkspace({
       id="draftly-resume-file"
       ref={input}
       type="file"
-      accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      accept={RESUME_ACCEPT}
       className="sr-only"
       aria-label="Resume file"
       data-testid="resume-input"
@@ -447,7 +455,7 @@ export function ResumeWorkspace({
         >
           <UploadCloud size={28} className="text-[#2846F5]" aria-hidden />
           <span className="mt-4 text-[20px] font-extrabold text-[#0F1222]">Drop your resume here</span>
-          <span className="mt-1 text-[15px] text-[#6B7280]">PDF or DOCX up to 10 MB. You review everything before it is saved.</span>
+          <span className="mt-1 text-[15px] text-[#6B7280]">{RESUME_ACCEPT_LABEL}. You review everything before it is saved.</span>
           <span className="mt-4 text-[14px] font-semibold text-[#2846F5]">Or click to choose a file</span>
         </label>
         {progress}
@@ -481,13 +489,27 @@ export function ResumeWorkspace({
         </Button>
       </div>
       <div ref={previewBox} className="h-[640px] overflow-auto bg-[#F7F5F2] p-3 [scrollbar-gutter:stable]">
-        {active.file_name.toLowerCase().endsWith('.docx') ? (
+        {/\.(png|jpe?g|webp)$/i.test(active.file_name) || (active.mime_type ?? '').startsWith('image/') ? (
+          previewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={previewUrl} alt={active.file_name} className="mx-auto max-h-full max-w-full rounded-[12px] object-contain shadow-sm" />
+          ) : (
+            <div className="space-y-3 rounded-[12px] bg-white p-4" aria-label="Loading preview" aria-busy="true">
+              <InlineLoader label="Loading preview" />
+              <Skeleton className="h-[420px] w-full rounded-[12px]" />
+            </div>
+          )
+        ) : active.file_name.toLowerCase().endsWith('.docx') || active.file_name.toLowerCase().endsWith('.doc') ? (
           <div className="whitespace-pre-wrap rounded-[12px] bg-white p-4 text-[13.5px] leading-relaxed text-[#3F4554]">
-            {(review?.sourceLines ?? []).map((line, index) => (
-              <p key={`${line}-${index}`} className={`m-0 ${highlight && line.toLowerCase().includes(highlight.toLowerCase().slice(0, 32)) ? 'bg-[#F4C430]/40' : ''}`}>
-                {line}
-              </p>
-            ))}
+            {(review?.sourceLines ?? []).length ? (
+              (review?.sourceLines ?? []).map((line, index) => (
+                <p key={`${line}-${index}`} className={`m-0 ${highlight && line.toLowerCase().includes(highlight.toLowerCase().slice(0, 32)) ? 'bg-[#F4C430]/40' : ''}`}>
+                  {line}
+                </p>
+              ))
+            ) : (
+              <p className="m-0 text-[#6B7280]">Word preview shows extracted text after reading finishes.</p>
+            )}
           </div>
         ) : previewUrl ? (
           <PdfPreview url={previewUrl} fileName={active.file_name} page={page} zoom={zoom} fitWidth={fitWidth} highlight={highlight} onPages={onPages} />

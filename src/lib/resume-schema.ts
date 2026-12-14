@@ -98,7 +98,7 @@ export const resumeReviewSchema = z.object({
   projectMessage: z.string().max(400),
   warnings: z.array(z.string().max(300)).max(20),
   sourceLines: z.array(z.string().max(500)).max(400).optional(),
-  kind: z.enum(['pdf', 'docx']).optional(),
+  kind: z.enum(['pdf', 'docx', 'doc', 'image']).optional(),
   confirmed: z.boolean().optional(),
 });
 

@@ -9,6 +9,14 @@ import { OnboardingDetails } from '@/components/onboarding/OnboardingDetails';
 import { OnboardingReview, readReview } from '@/components/onboarding/OnboardingReview';
 import type { Resume } from '@/lib/database.types';
 import { safeDashboardPath } from '@/lib/onboarding';
+import {
+  detectResumeKind,
+  extensionForKind,
+  isAllowedResumeFile,
+  mimeForKind,
+  RESUME_ACCEPT,
+  RESUME_ACCEPT_LABEL,
+} from '@/lib/resume-formats';
 import type { ResumeReview } from '@/lib/resume-schema';
 import { createClient } from '@/lib/supabase/client';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -181,25 +189,27 @@ export function OnboardingFlow({
 
   async function upload(file: File) {
     setError(null);
-    const name = file.name.toLowerCase();
-    const pdf = file.type === 'application/pdf' || name.endsWith('.pdf');
-    const docx = name.endsWith('.docx') || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    if (!pdf && !docx) {
-      setError('Upload a PDF or DOCX resume.');
+    if (!isAllowedResumeFile(file)) {
+      setError('Upload a PDF, DOC, DOCX, PNG, JPG, or WEBP resume.');
       return;
     }
     if (file.size > MAX_BYTES) {
       setError('Choose a file under 10 MB.');
       return;
     }
+    const kind = detectResumeKind(file.name, file.type);
+    if (!kind) {
+      setError('Upload a PDF, DOC, DOCX, PNG, JPG, or WEBP resume.');
+      return;
+    }
     const supabase = createClient();
-    const ext = docx ? 'docx' : 'pdf';
+    const ext = extensionForKind(kind, file.name);
     const path = `${userId}/${crypto.randomUUID()}.${ext}`;
     setStage('uploading');
     setDirection(1);
     setStep('analyze');
     void persist('analyze');
-    const contentType = docx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
+    const contentType = mimeForKind(kind, file.name);
     const stored = await supabase.storage.from('resumes').upload(path, file, { contentType });
     if (stored.error) {
       setStage('failed');
@@ -368,7 +378,7 @@ export function OnboardingFlow({
                     id="draftly-onboarding-resume-file"
                     ref={input}
                     type="file"
-                    accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    accept={RESUME_ACCEPT}
                     className="sr-only"
                     aria-label="Resume file"
                     data-testid="resume-input"
@@ -395,7 +405,7 @@ export function OnboardingFlow({
                     <span className="mt-4 inline-flex h-11 items-center rounded-[12px] bg-[#2846F5] px-5 text-[15px] font-semibold text-white hover:bg-[#1F3AE0]">
                       Choose file
                     </span>
-                    <p className="mb-0 mt-2 text-[13.5px] text-[#6B7280]">PDF or DOCX</p>
+                    <p className="mb-0 mt-2 text-[13.5px] text-[#6B7280]">{RESUME_ACCEPT_LABEL}</p>
                   </label>
                   <p className="mb-0 mt-3 flex items-center gap-2 text-[13.5px] text-[#6B7280]">
                     <ShieldCheck size={16} className="text-[#2846F5]" />

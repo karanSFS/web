@@ -119,7 +119,17 @@ export function OnboardingReview({
         </button>
       </div>
       <div ref={previewBox} className="h-[640px] overflow-auto bg-[#F7F8FB] p-3 [scrollbar-gutter:stable]">
-        {resume.file_name.toLowerCase().endsWith('.docx') ? (
+        {/\.(png|jpe?g|webp)$/i.test(resume.file_name) || (resume.mime_type ?? '').startsWith('image/') ? (
+          previewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={previewUrl} alt={resume.file_name} className="mx-auto max-h-full max-w-full rounded-[8px] object-contain shadow-sm" />
+          ) : (
+            <div className="space-y-3 rounded-[12px] bg-white p-4" aria-label="Loading preview" aria-busy="true">
+              <InlineLoader label="Loading preview" />
+              <Skeleton className="h-[360px] w-full rounded-[12px]" />
+            </div>
+          )
+        ) : resume.file_name.toLowerCase().endsWith('.docx') || resume.file_name.toLowerCase().endsWith('.doc') ? (
           <article className="min-h-full rounded-[8px] bg-white px-6 py-5 shadow-sm">
             <p className="m-0 text-[12px] font-semibold text-[#6B7280]">{resume.file_name}</p>
             {(review.sourceLines ?? []).map((line, index) => (

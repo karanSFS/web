@@ -32,6 +32,12 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     const bytes = new Uint8Array(await download.data.arrayBuffer());
     const document = await readResumeDocument(bytes, resume.file_name, resume.mime_type);
     let extracted = parseResume(document.lines, document.pages);
+    if (document.ocr) {
+      extracted.warnings = [
+        ...(extracted.warnings ?? []),
+        'This file was read with OCR (image or scanned PDF). Please review every field carefully before confirming.',
+      ];
+    }
     const refined = await supplementExtraction(extracted, document.lines);
     extracted = refined.extracted;
     extracted = await enrichProjectsFromPages(extracted);

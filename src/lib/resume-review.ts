@@ -66,7 +66,7 @@ export function buildReview(
   experiences: WorkExperience[],
   education: EducationEntry[],
   projects: Project[],
-  kind: 'pdf' | 'docx' = 'pdf',
+  kind: 'pdf' | 'docx' | 'doc' | 'image' = 'pdf',
 ): ResumeReview {
   const sourceLines = extracted.source_lines;
   const personal: ReviewField[] = [

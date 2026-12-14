@@ -60,6 +60,12 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     const document = await readResumeDocument(bytes, resume.file_name, resume.mime_type);
     await stage('extracting');
     let extracted = parseResume(document.lines, document.pages);
+    if (document.ocr) {
+      extracted.warnings = [
+        ...(extracted.warnings ?? []),
+        'This file was read with OCR (image or scanned PDF). Please review every field carefully before confirming.',
+      ];
+    }
     await stage('projects');
     const refined = await supplementExtraction(extracted, document.lines);
     extracted = refined.extracted;
@@ -106,7 +112,14 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         processing_stage: 'ready',
         error_message: null,
         confirmed_at: null,
-        mime_type: document.kind === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf',
+        mime_type:
+          document.kind === 'docx'
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : document.kind === 'image'
+              ? resume.mime_type || 'image/png'
+              : document.kind === 'doc'
+                ? 'application/msword'
+                : 'application/pdf',
       })
       .eq('id', id)
       .eq('user_id', user.id)
